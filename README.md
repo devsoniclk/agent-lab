@@ -161,7 +161,7 @@ flowchart TD
 
 ### Using pip
 ```bash
-pip install agent-lab
+pip install "git+https://github.com/devsoniclk/agent-lab.git"
 ```
 
 ### From Source
