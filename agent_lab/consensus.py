@@ -81,6 +81,20 @@ class SwarmCoordinator:
         self.committed_versions: Dict[str, str] = {}  # path -> sha256
         self.slashed_validators: Set[str] = set()
 
+    def resolve_in_workspace(self, rel_path: str) -> Optional[Path]:
+        """Resolve rel_path under the workspace root, or None if it would escape it.
+
+        Rejects absolute paths, '..' traversal and symlinks that point outside the
+        workspace, since proposals come from untrusted swarm agents.
+        """
+        try:
+            candidate = (self.workspace_root / rel_path).resolve()
+        except (OSError, RuntimeError, ValueError):
+            return None
+        if candidate == self.workspace_root or not candidate.is_relative_to(self.workspace_root):
+            return None
+        return candidate
+
     def hash_file(self, path: Path) -> Optional[str]:
         """Compute SHA-256 hash of a file on disk."""
         if not path.is_file():
@@ -175,11 +189,20 @@ class SwarmCoordinator:
 
         quorum_reached = total_weight > 0 and (approved_weight / total_weight) >= (self.quorum_ratio - 0.005)
 
-        # 3. Optimistic Concurrency Control (OCC) Check
+        # 3. Path Confinement and Optimistic Concurrency Control (OCC) Check
         conflicts: List[str] = []
+        unsafe_paths = sorted(
+            {p for p in [*proposal.read_set, *proposal.write_set, *proposal.file_mutations]
+             if self.resolve_in_workspace(p) is None}
+        )
+        for rel_path in unsafe_paths:
+            conflicts.append(f"UNSAFE_PATH: '{rel_path}' resolves outside the workspace root")
+
         for rel_path, expected_hash in proposal.read_set.items():
+            if rel_path in unsafe_paths:
+                continue
             current_committed = self.committed_versions.get(rel_path)
-            disk_path = self.workspace_root / rel_path
+            disk_path = self.resolve_in_workspace(rel_path)
             current_disk = self.hash_file(disk_path)
 
             if current_committed and current_committed != expected_hash:
@@ -211,7 +234,9 @@ class SwarmCoordinator:
         if quorum_reached and not conflicts and not equivocations:
             # Atomic commit of file mutations
             for rel_path, content in proposal.file_mutations.items():
-                target = self.workspace_root / rel_path
+                target = self.resolve_in_workspace(rel_path)
+                if target is None:  # unreachable: unsafe paths are rejected as conflicts above
+                    raise RuntimeError(f"Refusing to write outside workspace: {rel_path}")
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
                 new_hash = hashlib.sha256(content).hexdigest()
