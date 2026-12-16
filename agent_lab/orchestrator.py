@@ -36,6 +36,12 @@ except ImportError:
     HAS_SOLANA_LENS = False
 
 
+# Top-level workspace entries never captured or restored by checkpoints. Matched
+# against the first path component exactly, so ".gitignore" and ".github/" are
+# still tracked even though they start with ".git".
+CHECKPOINT_EXCLUDED_DIRS = frozenset({".git", ".agentlab", ".venv", "__pycache__", ".pytest_cache"})
+
+
 @dataclass
 class ActionStep:
     """A single execution step in an agent deliberation sequence."""
@@ -99,6 +105,16 @@ class AgentSession:
         self.steps.append(step)
         return step
 
+    def _is_excluded_from_checkpoint(self, path: Path) -> bool:
+        """True for VCS, virtualenv, cache and agent-lab storage paths."""
+        rel_parts = path.relative_to(self.workspace_root).parts
+        if rel_parts and rel_parts[0] in CHECKPOINT_EXCLUDED_DIRS:
+            return True
+        # The configured storage dir holds session receipts; rolling back must not delete them.
+        if self.storage_dir == self.workspace_root:
+            return False
+        return path.resolve().is_relative_to(self.storage_dir)
+
     def create_checkpoint(self, label: str) -> str:
         """Create a transactional micro-checkpoint of the workspace."""
         checkpoint_id = f"cp_{int(time.time()*1000)}_{label}"
@@ -108,9 +124,9 @@ class AgentSession:
         for path in self.workspace_root.rglob("*"):
             if not path.is_file():
                 continue
-            rel = str(path.relative_to(self.workspace_root))
-            if any(rel.startswith(p) for p in [".git", ".agentlab", ".venv", "__pycache__", ".pytest_cache"]):
+            if self._is_excluded_from_checkpoint(path):
                 continue
+            rel = str(path.relative_to(self.workspace_root))
             try:
                 snapshot[rel] = path.read_bytes()
             except Exception:
@@ -143,9 +159,9 @@ class AgentSession:
         for path in list(self.workspace_root.rglob("*")):
             if not path.is_file():
                 continue
-            rel = str(path.relative_to(self.workspace_root))
-            if any(rel.startswith(p) for p in [".git", ".agentlab", ".venv", "__pycache__", ".pytest_cache"]):
+            if self._is_excluded_from_checkpoint(path):
                 continue
+            rel = str(path.relative_to(self.workspace_root))
             if rel not in snapshot:
                 try:
                     path.unlink()
