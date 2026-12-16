@@ -270,8 +270,16 @@ def test_coordinator_with_registry_integration(tmp_path):
         SwarmVote(voter="val_coord_2", proposal_id="prop_int_02", decision=True, signature="sig_yes"),
         SwarmVote(voter="val_coord_2", proposal_id="prop_int_02", decision=False, signature="sig_no"),
     ]
+    prop2 = SwarmProposal(
+        proposal_id="prop_int_02",
+        proposer="val_coord_1",
+        description="Integration test (equivocation round)",
+        read_set={},
+        write_set={"consensus_test.txt": "dummy_sha"},
+        file_mutations={"consensus_test.txt": b"verified"},
+    )
     res2 = coord.run_consensus_round(
-        proposal=prop,
+        proposal=prop2,
         votes=equivocating_votes,
         validators={"val_coord_1": 1.0, "val_coord_2": 1.0},
     )

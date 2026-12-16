@@ -172,3 +172,42 @@ def test_nested_relative_paths_inside_workspace_still_commit(tmp_path: Path):
     res = coordinator.run_consensus_round(proposal, _unanimous("prop_nested", validators), validators)
     assert res.committed is True
     assert (tmp_path / "pkg" / "mod.py").read_bytes() == b"x = 1\n"
+
+
+def test_repeated_identical_votes_count_once(tmp_path: Path):
+    coordinator = SwarmCoordinator(workspace_root=str(tmp_path), quorum_ratio=2.0 / 3.0)
+    proposal = SwarmProposal(
+        proposal_id="prop_dup",
+        proposer="worker-dup",
+        description="One validator votes twice",
+        file_mutations={"dup.txt": b"should not land\n"},
+    )
+    validators = {"val-1": 1.0, "val-2": 1.0, "val-3": 1.0}
+    votes = [
+        SwarmVote(voter="val-1", proposal_id="prop_dup", decision=True),
+        SwarmVote(voter="val-1", proposal_id="prop_dup", decision=True),
+    ]
+
+    res = coordinator.run_consensus_round(proposal, votes, validators)
+    assert res.approved_weight == 1.0
+    assert res.quorum_reached is False
+    assert res.committed is False
+    assert res.equivocations == []
+    assert not (tmp_path / "dup.txt").exists()
+
+
+def test_votes_for_another_proposal_are_ignored(tmp_path: Path):
+    coordinator = SwarmCoordinator(workspace_root=str(tmp_path), quorum_ratio=2.0 / 3.0)
+    proposal = SwarmProposal(
+        proposal_id="prop_target",
+        proposer="worker-replay",
+        description="Votes replayed from an earlier round",
+        file_mutations={"replay.txt": b"should not land\n"},
+    )
+    validators = {"val-1": 1.0, "val-2": 1.0, "val-3": 1.0}
+    votes = [SwarmVote(voter=v, proposal_id="prop_earlier", decision=True) for v in validators]
+
+    res = coordinator.run_consensus_round(proposal, votes, validators)
+    assert res.approved_weight == 0.0
+    assert res.committed is False
+    assert not (tmp_path / "replay.txt").exists()
