@@ -117,6 +117,11 @@ class SwarmCoordinator:
             if vote.voter in self.slashed_validators:
                 continue
 
+            # A vote only counts for the proposal it was cast on; otherwise a vote
+            # from an earlier round could be replayed to approve a different change.
+            if vote.proposal_id != proposal.proposal_id:
+                continue
+
             # If registry client is active, check voter eligibility
             if self.registry_client is not None:
                 eligible, _ = self.registry_client.verify_agent_eligibility(vote.voter)
@@ -154,7 +159,9 @@ class SwarmCoordinator:
                             slashing_receipts.append(receipt.to_dict())
                         except Exception:
                             pass
-                    continue
+                # A repeated vote with the same decision is ignored so a validator's
+                # weight is counted at most once per round.
+                continue
             seen_votes[vote.voter] = vote
             valid_votes.append(vote)
 
