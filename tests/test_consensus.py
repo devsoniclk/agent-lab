@@ -112,3 +112,63 @@ def test_swarm_equivocation_slashing(tmp_path: Path):
     assert res.committed is False
     assert "rogue-val" in res.equivocations
     assert "rogue-val" in coordinator.slashed_validators
+
+
+def _unanimous(proposal_id, validators):
+    return [SwarmVote(voter=v, proposal_id=proposal_id, decision=True) for v in validators]
+
+
+def test_mutation_paths_cannot_escape_workspace(tmp_path: Path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    outside = tmp_path / "outside.txt"
+    coordinator = SwarmCoordinator(workspace_root=str(workspace), quorum_ratio=2.0 / 3.0)
+    validators = {"val-1": 1.0, "val-2": 1.0, "val-3": 1.0}
+
+    for bad_path in ["../outside.txt", str(outside)]:
+        proposal = SwarmProposal(
+            proposal_id="prop_escape",
+            proposer="worker-evil",
+            description="Write outside the workspace",
+            file_mutations={bad_path: b"pwned\n", "inside.txt": b"ok\n"},
+        )
+        res = coordinator.run_consensus_round(proposal, _unanimous("prop_escape", validators), validators)
+        assert res.quorum_reached is True
+        assert res.committed is False
+        assert any(c.startswith("UNSAFE_PATH") for c in res.conflicts)
+        assert not outside.exists()
+        assert not (workspace / "inside.txt").exists()
+
+
+def test_mutation_through_symlink_out_of_workspace_is_rejected(tmp_path: Path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    secret_dir = tmp_path / "secrets"
+    secret_dir.mkdir()
+    (workspace / "link").symlink_to(secret_dir, target_is_directory=True)
+    coordinator = SwarmCoordinator(workspace_root=str(workspace), quorum_ratio=2.0 / 3.0)
+    validators = {"val-1": 1.0, "val-2": 1.0, "val-3": 1.0}
+
+    proposal = SwarmProposal(
+        proposal_id="prop_symlink",
+        proposer="worker-evil",
+        description="Write via symlinked directory",
+        file_mutations={"link/key.pem": b"overwritten\n"},
+    )
+    res = coordinator.run_consensus_round(proposal, _unanimous("prop_symlink", validators), validators)
+    assert res.committed is False
+    assert not (secret_dir / "key.pem").exists()
+
+
+def test_nested_relative_paths_inside_workspace_still_commit(tmp_path: Path):
+    coordinator = SwarmCoordinator(workspace_root=str(tmp_path), quorum_ratio=2.0 / 3.0)
+    validators = {"val-1": 1.0, "val-2": 1.0, "val-3": 1.0}
+    proposal = SwarmProposal(
+        proposal_id="prop_nested",
+        proposer="worker-ok",
+        description="Normal nested write",
+        file_mutations={"pkg/sub/../mod.py": b"x = 1\n"},
+    )
+    res = coordinator.run_consensus_round(proposal, _unanimous("prop_nested", validators), validators)
+    assert res.committed is True
+    assert (tmp_path / "pkg" / "mod.py").read_bytes() == b"x = 1\n"
