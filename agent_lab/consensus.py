@@ -6,6 +6,9 @@ Optimistic Concurrency Control (OCC), on-chain staking validation, and automatic
 from __future__ import annotations
 
 import hashlib
+import math
+import os
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -101,6 +104,40 @@ class SwarmCoordinator:
             return None
         return hashlib.sha256(path.read_bytes()).hexdigest()
 
+    def _commit_mutations(self, mutations: Dict[str, bytes]) -> List[str]:
+        """Write every mutation or none of them.
+
+        Each file is first written to a temporary file beside its target. Only
+        when all of them are staged are they renamed into place, so a failure
+        part way (a full disk, a permission error) leaves the workspace as it
+        was instead of half changed.
+        """
+        staged: List[Tuple[str, Path, str, str]] = []  # rel_path, target, tmp, sha256
+        try:
+            for rel_path, content in mutations.items():
+                target = self.resolve_in_workspace(rel_path)
+                if target is None:  # unreachable: unsafe paths are rejected as conflicts above
+                    raise RuntimeError(f"Refusing to write outside workspace: {rel_path}")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(content)
+                staged.append((rel_path, target, tmp_name, hashlib.sha256(content).hexdigest()))
+        except BaseException:
+            for _, _, tmp_name, _ in staged:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+            raise
+
+        applied: List[str] = []
+        for rel_path, target, tmp_name, new_hash in staged:
+            os.replace(tmp_name, target)
+            self.committed_versions[rel_path] = new_hash
+            applied.append(rel_path)
+        return applied
+
     def run_consensus_round(
         self,
         proposal: SwarmProposal,
@@ -112,7 +149,17 @@ class SwarmCoordinator:
         round_id = f"rnd_{int(start_time*1000)}"
 
         # 0. On-Chain Stake and Eligibility Filtering
-        active_validators = dict(validators)
+        # A validator needs a positive, finite weight. A negative weight would
+        # shrink the total and let fewer approvals reach quorum; NaN or infinity
+        # would make the ratio meaningless.
+        active_validators = {
+            v_id: float(weight)
+            for v_id, weight in validators.items()
+            if isinstance(weight, (int, float))
+            and not isinstance(weight, bool)
+            and math.isfinite(weight)
+            and weight > 0
+        }
         if self.registry_client is not None:
             filtered_validators: Dict[str, float] = {}
             for v_id, weight in active_validators.items():
@@ -187,7 +234,10 @@ class SwarmCoordinator:
             if v.decision and v.voter in active_validators and v.voter not in self.slashed_validators
         )
 
-        quorum_reached = total_weight > 0 and (approved_weight / total_weight) >= (self.quorum_ratio - 0.005)
+        # The tolerance only absorbs floating point error (2 of 3 equal weights
+        # against a 2/3 ratio); it used to be 0.005, which let a round with
+        # 0.662 of the weight pass a 2/3 quorum.
+        quorum_reached = total_weight > 0 and (approved_weight / total_weight) >= (self.quorum_ratio - 1e-9)
 
         # 3. Path Confinement and Optimistic Concurrency Control (OCC) Check
         conflicts: List[str] = []
@@ -209,6 +259,24 @@ class SwarmCoordinator:
                 conflicts.append(f"OCC write-write conflict on '{rel_path}': expected {expected_hash[:8]}, committed {current_committed[:8]}")
             elif current_disk and current_disk != expected_hash and rel_path not in proposal.write_set:
                 conflicts.append(f"OCC disk-drift conflict on '{rel_path}': expected {expected_hash[:8]}, disk {current_disk[:8]}")
+            elif current_disk is None and not current_committed and expected_hash:
+                # The proposal was built on a version of this file that is gone.
+                conflicts.append(f"OCC missing-file conflict on '{rel_path}': expected {expected_hash[:8]}, file no longer exists")
+
+        # The write set is what validators see; the mutations are what gets
+        # written. Any hash the write set declares must match the content.
+        for rel_path in sorted(proposal.write_set):
+            if rel_path in unsafe_paths:
+                continue
+            declared = proposal.write_set[rel_path]
+            if rel_path not in proposal.file_mutations:
+                conflicts.append(f"WRITE_SET_MISMATCH: '{rel_path}' is declared in the write set but has no content")
+                continue
+            actual = hashlib.sha256(proposal.file_mutations[rel_path]).hexdigest()
+            if declared != actual:
+                conflicts.append(
+                    f"WRITE_SET_MISMATCH: '{rel_path}' content hashes to {actual[:8]}, write set declares {str(declared)[:8]}"
+                )
 
         # 4. Zero-Knowledge Trajectory Verification (ZK-Guarded Consensus)
         zk_report: Optional[Dict[str, Any]] = None
@@ -232,16 +300,7 @@ class SwarmCoordinator:
         reverted_files: List[str] = []
 
         if quorum_reached and not conflicts and not equivocations:
-            # Atomic commit of file mutations
-            for rel_path, content in proposal.file_mutations.items():
-                target = self.resolve_in_workspace(rel_path)
-                if target is None:  # unreachable: unsafe paths are rejected as conflicts above
-                    raise RuntimeError(f"Refusing to write outside workspace: {rel_path}")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(content)
-                new_hash = hashlib.sha256(content).hexdigest()
-                self.committed_versions[rel_path] = new_hash
-                applied_files.append(rel_path)
+            applied_files = self._commit_mutations(proposal.file_mutations)
             committed = True
         else:
             # Revert any proposed writes (safety rollback)

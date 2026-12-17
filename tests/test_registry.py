@@ -1,3 +1,4 @@
+import hashlib
 import json
 import pytest
 from pathlib import Path
@@ -247,7 +248,7 @@ def test_coordinator_with_registry_integration(tmp_path):
         proposer="val_coord_1",
         description="Integration test",
         read_set={},
-        write_set={"consensus_test.txt": "dummy_sha"},
+        write_set={"consensus_test.txt": hashlib.sha256(b"verified").hexdigest()},
         file_mutations={"consensus_test.txt": b"verified"},
     )
 
@@ -275,7 +276,7 @@ def test_coordinator_with_registry_integration(tmp_path):
         proposer="val_coord_1",
         description="Integration test (equivocation round)",
         read_set={},
-        write_set={"consensus_test.txt": "dummy_sha"},
+        write_set={"consensus_test.txt": hashlib.sha256(b"verified").hexdigest()},
         file_mutations={"consensus_test.txt": b"verified"},
     )
     res2 = coord.run_consensus_round(
