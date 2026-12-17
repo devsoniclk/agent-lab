@@ -201,6 +201,13 @@ agent-lab eval trajectory --trajectory logs/tools.json --expected "checkpoint,wr
 agent-lab eval suite --tasks benchmarks/humaneval_mini.json
 ```
 
+Each candidate and its tests run in a separate `python -I` process, in an empty
+temporary directory, with a minimal environment and a 10 second limit
+(`BenchmarkHarness(timeout=...)`). An endless loop or a crash fails that task
+instead of stopping the suite. This is isolation, not a security sandbox: the
+child can still reach your files and the network, so only run code you would
+run yourself.
+
 ### Step 4: Launch Ecosystem Telemetry Dashboard
 ```bash
 agent-lab telemetry show

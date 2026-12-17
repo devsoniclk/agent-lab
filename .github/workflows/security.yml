@@ -22,8 +22,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install bandit safety
+          pip install bandit
 
       - name: Run Bandit AST Security Scan
         run: |
-          bandit -r agent_lab/ -ll -ii || true
+          bandit -r agent_lab/ -ll -ii
