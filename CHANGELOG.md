@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Swarm consensus checks that every hash in a proposal's write set matches the content it writes, so validators cannot approve one change while another is written. A write-set entry with no content is a conflict.
+- Validators with a negative, zero or non-finite weight no longer count toward the quorum total, and the quorum tolerance is now only floating point error (it was 0.005, which let 0.662 of the weight pass a 2/3 quorum).
 - Distributed swarm: a connection now speaks only for the node id in its handshake. Before, any connected node (or, with no secret, anyone) could cast votes in other validators' names, and a vote could arrive before any handshake.
 - A node id that is already connected can no longer be taken over by a second connection, a slashed validator stays slashed when it reconnects, and repeated message ids are dropped.
 - Vote weights come from the coordinator's record of the peer, not from the vote payload.
@@ -19,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI: `agent-lab swarm keygen`, `--identity`/`--validators` on `swarm serve` and `swarm broadcast-proposal`, and `--identity`/`--coordinator-key` on `swarm worker`.
 
 ### Fixed
+- A read-set file that no longer exists is an OCC conflict instead of passing, and committed changes are staged to temporary files and renamed into place, so a failed write leaves the workspace unchanged.
 - `CrossAgentMemoryStore.import_json` read a JSON string as a file path first, which failed with "File name too long" for any real export. It now reads input that starts with `{` as JSON.
 - Re-importing a memory that already exists drops its old namespace and tag index entries, so it is no longer found under stale tags.
 
