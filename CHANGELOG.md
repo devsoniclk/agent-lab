@@ -5,6 +5,18 @@ All notable changes to `agent-lab` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- Distributed swarm: a connection now speaks only for the node id in its handshake. Before, any connected node (or, with no secret, anyone) could cast votes in other validators' names, and a vote could arrive before any handshake.
+- A node id that is already connected can no longer be taken over by a second connection, a slashed validator stays slashed when it reconnects, and repeated message ids are dropped.
+- Vote weights come from the coordinator's record of the peer, not from the vote payload.
+- Nodes only accept messages whose sender is `coordinator` and, with a secret or key configured, that the coordinator signed.
+
+### Added
+- Per-node Ed25519 identities for the distributed swarm: `DistributedCoordinator(identity_key=, validator_keys=, validator_weights=)`, `DistributedSwarmNode(identity_key=, coordinator_key=)`, `generate_identity()`, and `NetworkMessage.sign_ed25519`/`verify_ed25519`. Only listed validators can join, with weights from the coordinator's list, and messages more than 30 seconds off are refused.
+- CLI: `agent-lab swarm keygen`, `--identity`/`--validators` on `swarm serve` and `swarm broadcast-proposal`, and `--identity`/`--coordinator-key` on `swarm worker`.
+
 ## [1.1.0] - 2026-11-18 - Portfolio Ecosystem Integration & Cross-Repository Unified Fleet Simulation
 
 ### Added

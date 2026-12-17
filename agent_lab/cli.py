@@ -34,6 +34,7 @@ from agent_lab.distributed import (
     DistributedSwarmNode,
     NetworkMessage,
     MessageType,
+    generate_identity,
 )
 from agent_lab.registry import (
     AnchorAgentRegistryClient,
@@ -336,13 +337,66 @@ def swarm() -> None:
     pass
 
 
+def _read_validators(path: str) -> tuple:
+    """Load a validators file: {"node-id": {"public_key": "file.pem", "weight": 1.0}, ...}.
+
+    public_key paths are relative to the validators file.
+    """
+    base = Path(path).resolve().parent
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise click.ClickException(f"Cannot read validators file: {err}")
+    if not isinstance(data, dict) or not data:
+        raise click.ClickException("Validators file must map node ids to {public_key, weight}")
+    keys, weights = {}, {}
+    for node_id, entry in data.items():
+        if not isinstance(entry, dict) or "public_key" not in entry:
+            raise click.ClickException(f"Validator '{node_id}' needs a public_key")
+        keys[node_id] = (base / entry["public_key"]).read_bytes()
+        weights[node_id] = float(entry.get("weight", 1.0))
+    return keys, weights
+
+
+def _identity_options(identity: Optional[str], validators: Optional[str]) -> dict:
+    if bool(identity) != bool(validators):
+        raise click.ClickException("--identity and --validators must be used together")
+    if not identity:
+        return {}
+    keys, weights = _read_validators(validators)
+    return {
+        "identity_key": Path(identity).read_bytes(),
+        "validator_keys": keys,
+        "validator_weights": weights,
+    }
+
+
+@swarm.command("keygen")
+@click.option("--out", "-o", "out_dir", required=True, help="Directory for <name>.key and <name>.pub.")
+@click.option("--name", "-n", required=True, help="Node id (or 'coordinator') the key pair is for.")
+def swarm_keygen(out_dir: str, name: str) -> None:
+    """Create an Ed25519 identity for a coordinator or validator node."""
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    private_path, public_path = out / f"{name}.key", out / f"{name}.pub"
+    if private_path.exists():
+        raise click.ClickException(f"{private_path} already exists; not overwriting")
+    private_pem, public_pem = generate_identity()
+    private_path.write_bytes(private_pem)
+    private_path.chmod(0o600)
+    public_path.write_bytes(public_pem)
+    console.print(f"[green]✓ Wrote {private_path} (keep private) and {public_path}[/green]")
+
+
 @swarm.command("serve")
 @click.option("--host", "-h", default="127.0.0.1", help="Host interface to bind.")
 @click.option("--port", "-p", default=8765, type=int, help="Port to listen on.")
 @click.option("--workspace", "-w", default=".", help="Workspace path to manage.")
 @click.option("--secret", "-s", default="", help="Shared secret for HMAC authentication.")
 @click.option("--quorum", "-q", default=0.67, type=float, help="Quorum ratio required for BFT consensus.")
-def swarm_serve(host: str, port: int, workspace: str, secret: str, quorum: float) -> None:
+@click.option("--identity", default=None, help="Coordinator Ed25519 private key (from 'swarm keygen').")
+@click.option("--validators", default=None, help="JSON file of allowed validators, their public keys and weights.")
+def swarm_serve(host: str, port: int, workspace: str, secret: str, quorum: float, identity: Optional[str], validators: Optional[str]) -> None:
     """Start the distributed WebSocket consensus coordinator server."""
     coordinator = DistributedCoordinator(
         workspace_root=workspace,
@@ -350,7 +404,13 @@ def swarm_serve(host: str, port: int, workspace: str, secret: str, quorum: float
         port=port,
         secret=secret,
         quorum_ratio=quorum,
+        **_identity_options(identity, validators),
     )
+    auth_label = {
+        "ed25519": "Ed25519 per-node identities",
+        "hmac": "HMAC-SHA256 shared secret",
+        "open": "Open / Unauthenticated",
+    }[coordinator.auth_mode]
 
     async def run_server() -> None:
         await coordinator.start()
@@ -359,7 +419,7 @@ def swarm_serve(host: str, port: int, workspace: str, secret: str, quorum: float
             f"WebSocket URL: [cyan]ws://{host}:{coordinator.server_port}[/cyan]\n"
             f"Workspace: [dim]{coordinator.workspace_root}[/dim]\n"
             f"Quorum Ratio: [dim]{quorum:.2f}[/dim]\n"
-            f"Auth: [dim]{'HMAC-SHA256 Enabled' if secret else 'Open / Unauthenticated'}[/dim]",
+            f"Auth: [dim]{auth_label}[/dim]",
             title="Agent-Lab Swarm Hub",
             border_style="green",
         ))
@@ -379,15 +439,21 @@ def swarm_serve(host: str, port: int, workspace: str, secret: str, quorum: float
 @click.option("--url", "-u", default="ws://127.0.0.1:8765", help="Coordinator WebSocket URL.")
 @click.option("--node-id", "-n", required=True, help="Unique node identifier.")
 @click.option("--secret", "-s", default="", help="Shared secret for HMAC authentication.")
-@click.option("--weight", default=1.0, type=float, help="Validator voting weight.")
-def swarm_worker(url: str, node_id: str, secret: str, weight: float) -> None:
+@click.option("--weight", default=1.0, type=float, help="Validator voting weight (ignored by an Ed25519 coordinator, which uses its own list).")
+@click.option("--identity", default=None, help="This node's Ed25519 private key (from 'swarm keygen').")
+@click.option("--coordinator-key", default=None, help="The coordinator's Ed25519 public key.")
+def swarm_worker(url: str, node_id: str, secret: str, weight: float, identity: Optional[str], coordinator_key: Optional[str]) -> None:
     """Connect a worker validator node to a distributed coordinator."""
+    if bool(identity) != bool(coordinator_key):
+        raise click.ClickException("--identity and --coordinator-key must be used together")
     node = DistributedSwarmNode(
         node_id=node_id,
         coordinator_url=url,
         secret=secret,
         weight=weight,
         vote_callback=lambda p: (True, "Auto-approved by policy"),
+        identity_key=Path(identity).read_bytes() if identity else None,
+        coordinator_key=Path(coordinator_key).read_bytes() if coordinator_key else None,
     )
 
     async def run_worker() -> None:
@@ -430,12 +496,15 @@ def swarm_worker(url: str, node_id: str, secret: str, weight: float) -> None:
 @click.option("--content", "-c", required=True, help="New file content.")
 @click.option("--secret", "-s", default="", help="Shared HMAC secret.")
 @click.option("--port", default=8765, type=int, help="Coordinator port.")
-def swarm_broadcast_proposal(workspace: str, proposal_id: str, proposer: str, target_file: str, content: str, secret: str, port: int) -> None:
+@click.option("--identity", default=None, help="Coordinator Ed25519 private key (from 'swarm keygen').")
+@click.option("--validators", default=None, help="JSON file of allowed validators, their public keys and weights.")
+def swarm_broadcast_proposal(workspace: str, proposal_id: str, proposer: str, target_file: str, content: str, secret: str, port: int, identity: Optional[str], validators: Optional[str]) -> None:
     """Broadcast an atomic mutation proposal and run a consensus round."""
     coordinator = DistributedCoordinator(
         workspace_root=workspace,
         port=port,
         secret=secret,
+        **_identity_options(identity, validators),
     )
 
     async def run_broadcast() -> None:

@@ -115,7 +115,8 @@ flowchart TD
   - Real-time aggregation of active sessions, micro-checkpoints, rollbacks, BFT consensus votes, and Solana simulations.
   - Interactive terminal dashboard (`agent-lab telemetry show`) and automated Markdown/JSON export.
 - **Distributed WebSocket BFT Swarm Transport:**
-  - Full-duplex asynchronous multi-host worker clustering over WebSockets with cryptographic HMAC-SHA256 message signing.
+  - Full-duplex asynchronous multi-host worker clustering over WebSockets, authenticated with per-node Ed25519 identities or a shared HMAC-SHA256 secret.
+  - Each connection is bound to the node id in its handshake, a connected node id cannot be taken over, and repeated message ids are dropped.
   - Automatic peer registration, keepalive heartbeats, disconnection recovery, state synchronization (`SYNC_REQ`/`SYNC_RESP`), and slashing broadcast.
   - Interactive CLI commands (`agent-lab swarm serve`, `agent-lab swarm worker`, `agent-lab swarm broadcast-proposal`).
 - **Solana Anchor On-Chain Agent Registry & Slashing:**
@@ -317,8 +318,27 @@ print(f"Verified: {report.is_valid}, Action Merkle Root: {report.action_merkle_r
 - `broadcast(message, exclude=None) -> int`: Broadcasts authenticated network message.
 - `stop() -> None`: Closes connections and halts WebSocket listener.
 
+Pass `identity_key=` (the coordinator's Ed25519 private key), `validator_keys=` (node id to public key) and optionally `validator_weights=` to require per-node signatures. In that mode only listed nodes can join and weights come from this list, not from the node.
+
+### Swarm authentication
+
+A shared `--secret` proves a message came from someone holding the secret, but every holder can sign as every other node and as the coordinator. When validators are run by different parties, give each one its own key:
+
+```bash
+agent-lab swarm keygen --out keys --name coordinator
+agent-lab swarm keygen --out keys --name alice
+cat > keys/validators.json <<'JSON'
+{"alice": {"public_key": "alice.pub", "weight": 1.0}}
+JSON
+
+agent-lab swarm serve --identity keys/coordinator.key --validators keys/validators.json
+agent-lab swarm worker --node-id alice --identity keys/alice.key --coordinator-key keys/coordinator.pub
+```
+
+In Ed25519 mode messages more than 30 seconds away from the receiver's clock are refused, so keep the hosts' clocks in sync.
+
 ### `DistributedSwarmNode`
-- `connect() -> bool`: Connects to coordinator with HMAC handshake.
+- `connect() -> bool`: Connects to coordinator with a signed handshake and checks the coordinator's signed reply.
 - `send_vote(round_id, proposal_id, decision, reason=None) -> None`: Casts signed vote to coordinator.
 - `send_heartbeat() -> None`: Sends keepalive ping.
 - `listen_one(timeout=None) -> Optional[NetworkMessage]`: Receives next network message.
