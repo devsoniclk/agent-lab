@@ -10,6 +10,10 @@ from __future__ import annotations
 import ast
 import json
 import math
+import os
+import subprocess  # nosec B404 - runs candidates in a child interpreter on purpose
+import sys
+import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -282,11 +286,94 @@ class RegressionTracker:
         }
 
 
+# Runs inside a fresh "python -I" child. It reads the candidate and its tests
+# from stdin and writes the outcome to the file named in argv[1], so whatever
+# the candidate prints cannot be mistaken for a result.
+_CANDIDATE_RUNNER = r"""
+import json, sys
+payload = json.load(sys.stdin)
+outcome = {"passed": True, "error": None}
+try:
+    namespace = {"__name__": "__candidate__"}
+    exec(compile(payload["code"], "<candidate>", "exec"), namespace)
+    exec(compile(payload["tests"], "<tests>", "exec"), namespace)
+except BaseException as exc:
+    outcome = {"passed": False, "error": f"{type(exc).__name__}: {exc}"}
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    json.dump(outcome, fh)
+"""
+
+DEFAULT_CANDIDATE_TIMEOUT = 10.0
+
+
+def _child_env() -> Dict[str, str]:
+    """Only what an interpreter needs to start, so API keys in the parent stay out of reach."""
+    keep = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL")
+    return {k: os.environ[k] for k in keep if k in os.environ}
+
+
+def _cpu_limit(seconds: float) -> Optional[Callable[[], None]]:
+    """A POSIX CPU-time cap as a backstop to the wall-clock timeout."""
+    try:
+        import resource
+    except ImportError:  # Windows
+        return None
+    limit = int(math.ceil(seconds)) + 1
+
+    def _apply() -> None:
+        resource.setrlimit(resource.RLIMIT_CPU, (limit, limit))
+
+    return _apply
+
+
+def run_candidate(code: str, tests: str, timeout: float = DEFAULT_CANDIDATE_TIMEOUT) -> Dict[str, Any]:
+    """Run candidate code and its tests in a separate interpreter.
+
+    The child runs in isolated mode in an empty temporary directory with a
+    minimal environment, and is killed after ``timeout`` seconds. This keeps an
+    endless loop, a crash or ``os._exit`` from taking the harness down, and
+    keeps the candidate away from the harness's own state. It is not a security
+    sandbox: the child still has the user's file system and network access.
+    """
+    with tempfile.TemporaryDirectory(prefix="agentlab-candidate-") as workdir:
+        result_path = os.path.join(workdir, "result.json")
+        try:
+            proc = subprocess.run(  # nosec B603 - fixed argv, no shell
+                [sys.executable, "-I", "-c", _CANDIDATE_RUNNER, result_path],
+                input=json.dumps({"code": code, "tests": tests}),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                cwd=workdir,
+                env=_child_env(),
+                preexec_fn=_cpu_limit(timeout),  # noqa: PLW1509
+            )
+        except subprocess.TimeoutExpired:
+            return {"passed": False, "error": f"Timeout: exceeded {timeout:g}s", "timed_out": True}
+
+        try:
+            with open(result_path, "r", encoding="utf-8") as fh:
+                outcome = json.load(fh)
+        except (OSError, ValueError):
+            tail = (proc.stderr or "").strip().splitlines()[-1:] or [f"exit code {proc.returncode}"]
+            return {
+                "passed": False,
+                "error": f"Candidate process ended without a result: {tail[0]}",
+                "timed_out": False,
+            }
+        return {"passed": bool(outcome.get("passed")), "error": outcome.get("error"), "timed_out": False}
+
+
 class BenchmarkHarness:
     """Full evaluation orchestrator executing benchmark suites and estimating metrics."""
 
-    def __init__(self, tasks: Optional[List[BenchmarkTask]] = None) -> None:
+    def __init__(
+        self,
+        tasks: Optional[List[BenchmarkTask]] = None,
+        timeout: float = DEFAULT_CANDIDATE_TIMEOUT,
+    ) -> None:
         self.tasks: List[BenchmarkTask] = tasks or []
+        self.timeout = timeout
 
     def load_from_json(self, file_path: str) -> int:
         """Load benchmark tasks from a JSON file."""
@@ -314,8 +401,12 @@ class BenchmarkHarness:
         self,
         task_id: str,
         generated_code: str,
+        timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """Verify code AST and execute unit tests in a safe local namespace."""
+        """Check the candidate's syntax, then run it and the task's tests in a child interpreter.
+
+        See :func:`run_candidate` for what the child is and is not kept from.
+        """
         task = next((t for t in self.tasks if t.task_id == task_id), None)
         if not task:
             return {"task_id": task_id, "passed": False, "error": "Task not found"}
@@ -330,26 +421,19 @@ class BenchmarkHarness:
                 "ast": ast_result,
             }
 
-        # 2. In-memory execution sandbox
-        exec_namespace: Dict[str, Any] = {}
-        try:
-            # Execute generated code
-            exec(generated_code, exec_namespace)
-            # Execute validation test suite
-            exec(task.test_code, exec_namespace)
-            return {
-                "task_id": task_id,
-                "passed": True,
-                "error": None,
-                "ast": ast_result,
-            }
-        except Exception as e:
-            return {
-                "task_id": task_id,
-                "passed": False,
-                "error": f"{type(e).__name__}: {str(e)}",
-                "ast": ast_result,
-            }
+        # 2. Run candidate and tests in a separate, time-limited interpreter
+        outcome = run_candidate(
+            generated_code,
+            task.test_code,
+            timeout=self.timeout if timeout is None else timeout,
+        )
+        return {
+            "task_id": task_id,
+            "passed": outcome["passed"],
+            "error": outcome["error"],
+            "timed_out": outcome["timed_out"],
+            "ast": ast_result,
+        }
 
     def run_suite(
         self,
