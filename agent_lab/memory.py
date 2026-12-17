@@ -306,6 +306,24 @@ class CrossAgentMemoryStore:
         self._agent_index: Dict[str, Set[str]] = collections.defaultdict(set)
         self._tag_index: Dict[str, Set[str]] = collections.defaultdict(set)
 
+    @staticmethod
+    def _can_read(entry: MemoryEntry, requesting_agent_id: Optional[str]) -> bool:
+        """PRIVATE memories are visible only to their author; an unnamed caller is not the author."""
+        if entry.access_level == MemoryAccessLevel.PRIVATE:
+            return requesting_agent_id is not None and requesting_agent_id == entry.agent_id
+        return True
+
+    def _remove(self, memory_id: str) -> bool:
+        """Drop an entry and its index entries, with no permission check (internal use)."""
+        entry = self._entries.pop(memory_id, None)
+        if entry is None:
+            return False
+        self._namespace_index[entry.namespace].discard(memory_id)
+        self._agent_index[entry.agent_id].discard(memory_id)
+        for t in entry.tags:
+            self._tag_index[t].discard(memory_id)
+        return True
+
     def _generate_memory_id(self, agent_id: str, content: str) -> str:
         """Create deterministic content-hashed unique memory identifier."""
         ts = str(time.time_ns())
@@ -384,13 +402,12 @@ class CrossAgentMemoryStore:
 
             # Check expiration
             if entry.is_expired():
-                self.delete(memory_id)
+                self._remove(memory_id)
                 return None
 
             # Access permission check
-            if entry.access_level == MemoryAccessLevel.PRIVATE:
-                if requesting_agent_id and requesting_agent_id != entry.agent_id:
-                    return None  # Forbidden
+            if not self._can_read(entry, requesting_agent_id):
+                return None  # Forbidden
 
             # Record access touch
             entry.last_accessed_at = time.time()
@@ -441,18 +458,10 @@ class CrossAgentMemoryStore:
             if not entry:
                 return False
 
-            if entry.access_level == MemoryAccessLevel.PRIVATE:
-                if requesting_agent_id and requesting_agent_id != entry.agent_id:
-                    return False  # Permission denied
+            if not self._can_read(entry, requesting_agent_id):
+                return False  # Permission denied
 
-            # Remove from entries
-            del self._entries[memory_id]
-            self._namespace_index[entry.namespace].discard(memory_id)
-            self._agent_index[entry.agent_id].discard(memory_id)
-            for t in entry.tags:
-                self._tag_index[t].discard(memory_id)
-
-            return True
+            return self._remove(memory_id)
 
     def search(
         self,
@@ -499,13 +508,12 @@ class CrossAgentMemoryStore:
 
                 # Evict expired on sight
                 if entry.is_expired(now):
-                    self.delete(mid)
+                    self._remove(mid)
                     continue
 
                 # Permission filter
-                if entry.access_level == MemoryAccessLevel.PRIVATE:
-                    if requesting_agent_id and requesting_agent_id != entry.agent_id:
-                        continue
+                if not self._can_read(entry, requesting_agent_id):
+                    continue
 
                 # Kind filter
                 if kind is not None and entry.kind != kind:
@@ -578,7 +586,7 @@ class CrossAgentMemoryStore:
         with self._lock:
             expired_ids = [mid for mid, entry in self._entries.items() if entry.is_expired(now)]
             for mid in expired_ids:
-                if self.delete(mid):
+                if self._remove(mid):
                     evicted += 1
         return evicted
 
@@ -619,7 +627,7 @@ class CrossAgentMemoryStore:
 
             to_remove = len(entries) - target
             for i in range(to_remove):
-                if self.delete(entries[i].id):
+                if self._remove(entries[i].id):
                     evicted_count += 1
 
         return evicted_count
@@ -666,11 +674,12 @@ class CrossAgentMemoryStore:
 
     def import_json(self, data_or_path: str) -> int:
         """Import memories from serialized JSON string or file path."""
-        p = Path(data_or_path)
-        if p.exists() and p.is_file():
-            raw = p.read_text(encoding="utf-8")
-        else:
+        if data_or_path.lstrip().startswith("{"):
+            # A JSON document. Asking the filesystem about it first failed with
+            # "File name too long" for any real export.
             raw = data_or_path
+        else:
+            raw = Path(data_or_path).read_text(encoding="utf-8")
 
         payload = json.loads(raw)
         memories = payload.get("memories", [])
@@ -679,6 +688,9 @@ class CrossAgentMemoryStore:
         with self._lock:
             for item in memories:
                 entry = MemoryEntry.from_dict(item)
+                # Replacing an entry must drop its old namespace, agent and tag
+                # index entries, or searches keep finding it under stale tags.
+                self._remove(entry.id)
                 self._entries[entry.id] = entry
                 self._namespace_index[entry.namespace].add(entry.id)
                 self._agent_index[entry.agent_id].add(entry.id)
@@ -694,7 +706,7 @@ class CrossAgentMemoryStore:
             if namespace:
                 ids = list(self._namespace_index.get(namespace, set()))
                 for mid in ids:
-                    self.delete(mid)
+                    self._remove(mid)
             else:
                 self._entries.clear()
                 self._namespace_index.clear()
