@@ -412,3 +412,9 @@ Contributions are welcomed under the Apache-2.0 License. Please review [CONTRIBU
 ## 14. License
 
 Distributed under the **Apache-2.0 License**. See [LICENSE](LICENSE) for full details.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests
+```
