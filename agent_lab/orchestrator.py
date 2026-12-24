@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -117,7 +118,10 @@ class AgentSession:
 
     def create_checkpoint(self, label: str) -> str:
         """Create a transactional micro-checkpoint of the workspace."""
-        checkpoint_id = f"cp_{int(time.time()*1000)}_{label}"
+        # The random part keeps two checkpoints taken in the same millisecond
+        # (for example with the same label in a tight loop) from sharing an id,
+        # which made the second silently replace the first.
+        checkpoint_id = f"cp_{int(time.time()*1000)}_{secrets.token_hex(3)}_{label}"
         snapshot: Dict[str, bytes] = {}
 
         # Capture file bytes within workspace root (excluding storage and git)
@@ -274,7 +278,12 @@ class AgentLabOrchestrator:
         session_id: Optional[str] = None,
     ) -> AgentSession:
         """Initialize and register a new agent session."""
-        sid = session_id or f"sess_{int(time.time()*1000)}"
+        if session_id is not None and session_id in self.active_sessions:
+            raise ValueError(f"Session '{session_id}' is already active")
+        # Without the random part, two sessions started in the same millisecond
+        # got the same id: the second replaced the first and they shared one
+        # receipt directory.
+        sid = session_id or f"sess_{int(time.time()*1000)}_{secrets.token_hex(4)}"
         session = AgentSession(
             session_id=sid,
             agent_name=agent_name,
