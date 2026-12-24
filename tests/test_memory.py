@@ -320,3 +320,23 @@ def test_search_ranks_related_memories_above_unrelated_ones():
         unrelated = [r.score for r in results if r.similarity <= 0]
         assert related and unrelated
         assert min(related) > max(unrelated), query
+
+
+def test_non_ascii_memories_are_tokenized_and_found():
+    embedder = SemanticTextEmbedder(dimension=64)
+    assert "kühlschrank" in embedder.tokenize("Der Kühlschrank ist leer")
+    assert embedder.tokenize("東京の天気")
+    assert any(embedder.embed("café crème"))
+
+    store = CrossAgentMemoryStore()
+    store.store("Der Kühlschrank ist leer", agent_id="a")
+    store.store("東京の天気は晴れです", agent_id="a")
+    store.store("deploy finished without errors", agent_id="a")
+
+    top = store.search("Kühlschrank", top_k=1)[0]
+    assert top.entry.content == "Der Kühlschrank ist leer"
+    assert top.keyword_score > 0
+
+    top = store.search("東京の天気", top_k=1)[0]
+    assert top.entry.content == "東京の天気は晴れです"
+    assert top.similarity > 0
