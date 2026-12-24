@@ -552,14 +552,22 @@ def registry() -> None:
     pass
 
 
+def _open_registry(storage: str, **kwargs) -> AnchorAgentRegistryClient:
+    try:
+        return AnchorAgentRegistryClient(storage_path=storage, **kwargs)
+    except ValueError as e:
+        console.print(f"[bold red]{e}[/bold red]")
+        sys.exit(1)
+
+
 @registry.command("init")
 @click.option("--storage", default="agent_registry.json", help="Path to registry storage JSON file.")
 @click.option("--min-stake", default=DEFAULT_MIN_STAKE_LAMPORTS, help="Minimum required stake in lamports.")
 @click.option("--penalty-bps", default=5000, help="Slashing penalty in basis points (e.g. 5000 = 50%).")
 def registry_init(storage: str, min_stake: int, penalty_bps: int) -> None:
     """Initialize a Solana Anchor agent registry configuration."""
-    client = AnchorAgentRegistryClient(
-        storage_path=storage,
+    client = _open_registry(
+        storage,
         min_stake_lamports=min_stake,
         slashing_penalty_bps=penalty_bps,
     )
@@ -583,7 +591,7 @@ def registry_init(storage: str, min_stake: int, penalty_bps: int) -> None:
 @click.option("--storage", default="agent_registry.json", help="Path to registry storage JSON file.")
 def registry_register(pubkey: str, name: str, stake: int, metadata: str, storage: str) -> None:
     """Register an autonomous agent validator with on-chain stake."""
-    client = AnchorAgentRegistryClient(storage_path=storage)
+    client = _open_registry(storage)
     try:
         agent = client.register_agent(
             pubkey=pubkey,
@@ -612,7 +620,7 @@ def registry_register(pubkey: str, name: str, stake: int, metadata: str, storage
 @click.option("--storage", default="agent_registry.json", help="Path to registry storage JSON file.")
 def registry_stake(pubkey: str, amount: int, storage: str) -> None:
     """Deposit additional SOL stake into an agent's account."""
-    client = AnchorAgentRegistryClient(storage_path=storage)
+    client = _open_registry(storage)
     try:
         agent = client.deposit_stake(pubkey, amount)
         console.print(Panel(
@@ -633,7 +641,7 @@ def registry_stake(pubkey: str, amount: int, storage: str) -> None:
 @click.option("--storage", default="agent_registry.json", help="Path to registry storage JSON file.")
 def registry_info(pubkey: str, storage: str) -> None:
     """Inspect an agent's on-chain account, stake, and reputation score."""
-    client = AnchorAgentRegistryClient(storage_path=storage)
+    client = _open_registry(storage)
     agent = client.get_agent(pubkey)
     if not agent:
         console.print(f"[bold red]Agent '{pubkey}' not found in registry.[/bold red]")
@@ -660,7 +668,7 @@ def registry_info(pubkey: str, storage: str) -> None:
 @click.option("--storage", default="agent_registry.json", help="Path to registry storage JSON file.")
 def registry_list(storage: str) -> None:
     """List all registered agents and their stake/reputation metrics."""
-    client = AnchorAgentRegistryClient(storage_path=storage)
+    client = _open_registry(storage)
     agents = client.list_agents()
     if not agents:
         console.print("[yellow]No agents currently registered.[/yellow]")
@@ -712,7 +720,7 @@ def registry_slash_proof(
         s = val.strip().lower()
         return s in ("true", "1", "approve", "precommit", "yes")
 
-    client = AnchorAgentRegistryClient(storage_path=storage)
+    client = _open_registry(storage)
     proof = SlashingProof(
         offender_pubkey=offender,
         reporter_pubkey=reporter,
@@ -1732,8 +1740,10 @@ def _get_cli_arena_leaderboard() -> ArenaLeaderboard:
     if arena_file.exists():
         try:
             return ArenaLeaderboard.import_json(arena_file)
-        except Exception:
-            return ArenaLeaderboard()
+        except Exception as e:
+            # Starting over would overwrite the file at the next save.
+            console.print(f"[bold red]Cannot read the arena ratings {arena_file}:[/bold red] {e}")
+            sys.exit(1)
     lb = ArenaLeaderboard()
     for agent, rating in [
         ("claude-3-5-sonnet", 1350.0),
