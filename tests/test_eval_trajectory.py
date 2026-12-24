@@ -145,3 +145,19 @@ def test_benchmark_harness_run_suite() -> None:
     assert res["pass_rate"] == 1.0
     assert len(res["confidence_interval_95"]) == 2
     assert res["confidence_interval_95"][0] > 0.65
+
+
+def test_wilson_interval_follows_the_requested_confidence() -> None:
+    def width(level: float) -> float:
+        low, high = StatisticalInterval.wilson_score_interval(50, 100, confidence=level)
+        return high - low
+
+    # Every level gets its own width: 80% used to fall back to the 95% bounds
+    # and 98% to the 95% ones.
+    assert width(0.80) < width(0.90) < width(0.95) < width(0.98) < width(0.99)
+    assert StatisticalInterval.wilson_score_interval(50, 100, confidence=0.95) == (0.4038, 0.5962)
+    assert StatisticalInterval.wilson_score_interval(50, 100, confidence=0.80) == (0.4364, 0.5636)
+
+    for bad in (0.0, 1.0, 95, -0.5):
+        with pytest.raises(ValueError):
+            StatisticalInterval.wilson_score_interval(5, 10, confidence=bad)
