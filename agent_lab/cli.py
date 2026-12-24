@@ -28,7 +28,7 @@ from agent_lab.eval import (
     BenchmarkHarness,
     StatisticalInterval,
 )
-from agent_lab.telemetry import TelemetryCollector
+from agent_lab.telemetry import TelemetryCollector, default_telemetry_path
 from agent_lab.distributed import (
     DistributedCoordinator,
     DistributedSwarmNode,
@@ -308,20 +308,30 @@ def telemetry() -> None:
     pass
 
 
+def _load_telemetry(path: Optional[str]) -> TelemetryCollector:
+    target = path or str(default_telemetry_path())
+    try:
+        return TelemetryCollector.load(target)
+    except (OSError, ValueError) as e:
+        console.print(f"[bold red]Failed to read telemetry file {target}:[/bold red] {e}")
+        sys.exit(1)
+
+
 @telemetry.command("show")
-@click.option("--path", "-p", default=None, help="Custom telemetry file path.")
+@click.option("--path", "-p", default=None, help="Telemetry file to read (default: .agentlab/telemetry.json).")
 def telemetry_show(path: Optional[str]) -> None:
     """Display the interactive terminal telemetry dashboard."""
-    collector = TelemetryCollector.load(path) if path else TelemetryCollector()
+    collector = _load_telemetry(path)
     collector.render_dashboard(console)
 
 
 @telemetry.command("export")
+@click.option("--path", "-p", default=None, help="Telemetry file to read (default: .agentlab/telemetry.json).")
 @click.option("--format", "-f", type=click.Choice(["json", "markdown"]), default="markdown", help="Export format.")
 @click.option("--output", "-o", default=None, help="Target file path for output.")
-def telemetry_export(format: str, output: Optional[str]) -> None:
+def telemetry_export(path: Optional[str], format: str, output: Optional[str]) -> None:
     """Export telemetry metrics as Markdown or JSON."""
-    collector = TelemetryCollector()
+    collector = _load_telemetry(path)
     content = collector.to_markdown() if format == "markdown" else json.dumps(collector.get_metrics_dict(), indent=2)
 
     if output:
