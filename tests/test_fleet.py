@@ -156,3 +156,8 @@ def test_fleet_benchmark_leaves_runner_workspace_untouched(tmp_path):
     assert res["success_count"] == 2
     assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.txt"]
     assert runner.coordinator.committed_versions == {}
+
+
+def test_fleet_benchmark_rejects_zero_missions():
+    with pytest.raises(ValueError):
+        FleetMissionRunner().benchmark_fleet(num_missions=0)

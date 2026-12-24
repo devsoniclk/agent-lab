@@ -102,3 +102,10 @@ def test_cli_fleet_benchmark_json():
     assert data["num_missions"] == 2
     assert data["success_count"] == 2
     assert data["success_rate"] == 1.0
+
+
+def test_cli_fleet_benchmark_rejects_zero_count():
+    runner = CliRunner()
+    result = runner.invoke(main, ["fleet", "benchmark", "--count", "0"])
+    assert result.exit_code == 2
+    assert "Invalid value for '--count'" in result.output

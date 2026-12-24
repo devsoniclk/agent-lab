@@ -109,3 +109,10 @@ def test_cli_router_benchmark_resilience():
     assert "Running Resilience Benchmark" in res.output
     assert "Swarm Fault-Tolerance & Resilience Metrics" in res.output
     assert "System Resilience Rate" in res.output
+
+
+def test_cli_router_benchmark_resilience_rejects_zero_requests():
+    runner = CliRunner()
+    result = runner.invoke(main, ["router", "benchmark-resilience", "--requests", "0"])
+    assert result.exit_code == 2
+    assert "Invalid value for '--requests'" in result.output
