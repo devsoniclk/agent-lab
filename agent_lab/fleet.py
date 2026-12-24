@@ -628,19 +628,28 @@ class FleetMissionRunner:
         return receipt
 
     def benchmark_fleet(self, num_missions: int = 5) -> Dict[str, Any]:
-        """Runs a sequential batch of simulated missions to benchmark fleet throughput."""
+        """Runs a sequential batch of simulated missions to benchmark fleet throughput.
+
+        The missions commit generated modules, so they run against a scratch
+        workspace rather than this runner's, which may be the user's project.
+        """
+        bench = FleetMissionRunner(memory_store=self.memory, router=self.router, arena=self.arena)
         start = time.perf_counter()
         results = []
-        for i in range(num_missions):
-            cfg = MissionConfig(
-                mission_id=f"bench_m_{i+1:03d}",
-                goal=f"Autonomous benchmark synthesis mission number {i+1}",
-                agents=["bench_alpha", "bench_beta", "bench_gamma"],
-                target_file=f"src/module_{i+1}.py",
-                code_proposal=f"def compute_{i+1}(val: int) -> int:\n    return val * {i+1}\n",
-            )
-            r = self.execute_mission(cfg)
-            results.append(r)
+        try:
+            for i in range(num_missions):
+                cfg = MissionConfig(
+                    mission_id=f"bench_m_{i+1:03d}",
+                    goal=f"Autonomous benchmark synthesis mission number {i+1}",
+                    agents=["bench_alpha", "bench_beta", "bench_gamma"],
+                    target_file=f"src/module_{i+1}.py",
+                    code_proposal=f"def compute_{i+1}(val: int) -> int:\n    return val * {i+1}\n",
+                )
+                r = bench.execute_mission(cfg)
+                results.append(r)
+        finally:
+            if bench._temp_dir is not None:
+                bench._temp_dir.cleanup()
 
         elapsed = time.perf_counter() - start
         success_count = sum(1 for r in results if r.status == "SUCCESS")
