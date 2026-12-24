@@ -1500,14 +1500,33 @@ def router_benchmark_resilience(requests: int, fault_rate: float, route: str) ->
 # Cross-Agent Memory CLI Commands
 # ---------------------------------------------------------------------------
 
-_CLI_MEMORY_STORE_INSTANCE: Optional[CrossAgentMemoryStore] = None
+_CLI_MEMORY_FILE_NAME = "memory.json"
+
+
+def _cli_memory_file() -> Path:
+    """``memory.json`` in the workspace's storage directory (``.agentlab/`` by default)."""
+    return Path(AgentLabConfig.load().storage_dir) / _CLI_MEMORY_FILE_NAME
 
 
 def _get_cli_memory_store() -> CrossAgentMemoryStore:
-    global _CLI_MEMORY_STORE_INSTANCE
-    if _CLI_MEMORY_STORE_INSTANCE is None:
-        _CLI_MEMORY_STORE_INSTANCE = CrossAgentMemoryStore()
-    return _CLI_MEMORY_STORE_INSTANCE
+    """The workspace's memories, as the last ``agent-lab memory`` command left them.
+
+    An unreadable file stops the command instead of being treated as empty,
+    so the next save cannot overwrite what is in it.
+    """
+    store = CrossAgentMemoryStore()
+    memory_file = _cli_memory_file()
+    if memory_file.exists():
+        try:
+            store.import_json(str(memory_file))
+        except Exception as e:
+            console.print(f"[bold red]Cannot read the memory store {memory_file}:[/bold red] {e}")
+            sys.exit(1)
+    return store
+
+
+def _save_cli_memory_store(store: CrossAgentMemoryStore) -> None:
+    store.export_json(str(_cli_memory_file()))
 
 
 @main.group()
@@ -1548,6 +1567,7 @@ def memory_store(
             ttl_seconds=ttl,
             namespace=namespace,
         )
+        _save_cli_memory_store(store)
         console.print(f"[bold green]Stored memory:[/bold green] [cyan]{entry.id}[/cyan] in namespace '[yellow]{entry.namespace}[/yellow]' (Kind: {entry.kind.value}, Importance: {entry.importance:.2f})")
     except Exception as e:
         console.print(f"[bold red]Failed to store memory:[/bold red] {e}")
@@ -1585,6 +1605,9 @@ def memory_search(
         min_score=min_score,
         hybrid_alpha=hybrid_alpha,
     )
+    if results:
+        # Searching updates the hits' access counts, which LRU eviction uses.
+        _save_cli_memory_store(store)
 
     if json_out:
         payload = [r.to_dict() for r in results]
@@ -1656,6 +1679,8 @@ def memory_evict(namespace: str, target_capacity: int, strategy: str) -> None:
     """Evict expired or low-value memories to maintain strict capacity bounds."""
     store = _get_cli_memory_store()
     evicted = store.evict_to_capacity(namespace=namespace, target_capacity=target_capacity, strategy=strategy)
+    if evicted:
+        _save_cli_memory_store(store)
     console.print(f"[bold green]Evicted {evicted} items from namespace '{namespace}'[/bold green] (Strategy: {strategy}, Target: {target_capacity})")
 
 
@@ -1679,6 +1704,7 @@ def memory_import(file: str) -> None:
     store = _get_cli_memory_store()
     try:
         count = store.import_json(file)
+        _save_cli_memory_store(store)
         console.print(f"[bold green]Successfully imported {count} memories from:[/bold green] {file}")
     except Exception as e:
         console.print(f"[bold red]Import failed:[/bold red] {e}")
