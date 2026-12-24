@@ -1807,7 +1807,11 @@ def arena_match(
         total_tokens=tokens_b,
     )
 
-    outcome = lb.record_match(agent_a=agent_a, agent_b=agent_b, score_a=score_a, score_b=score_b)
+    try:
+        outcome = lb.record_match(agent_a=agent_a, agent_b=agent_b, score_a=score_a, score_b=score_b)
+    except ValueError as e:
+        console.print(f"[bold red]Invalid match:[/bold red] {e}")
+        sys.exit(1)
     _save_cli_arena_leaderboard(lb)
 
     if json_out:

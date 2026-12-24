@@ -62,6 +62,21 @@ class AgentMatchScore:
         self.composite_score = round(max(0.0, min(1.0, composite)), 4)
         return self.composite_score
 
+    def validate(self) -> None:
+        """Raise ``ValueError`` for a score no real run could produce."""
+        if self.total_tasks < 0:
+            raise ValueError(f"{self.agent_id}: total_tasks={self.total_tasks} must not be negative")
+        if not 0 <= self.tasks_passed <= self.total_tasks:
+            raise ValueError(
+                f"{self.agent_id}: tasks_passed={self.tasks_passed} must be between 0 and total_tasks={self.total_tasks}"
+            )
+        for name in ("pass_rate", "ast_score", "trajectory_score"):
+            value = getattr(self, name)
+            if not 0.0 <= value <= 1.0:
+                raise ValueError(f"{self.agent_id}: {name}={value} must be between 0 and 1")
+        if self.total_tokens < 0:
+            raise ValueError(f"{self.agent_id}: total_tokens={self.total_tokens} must not be negative")
+
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
@@ -273,6 +288,9 @@ class ArenaLeaderboard:
         """
         if agent_a == agent_b:
             raise ValueError(f"Agent '{agent_a}' cannot play a match against itself")
+        # Out of range parts would let a weaker run outscore a perfect one.
+        score_a.validate()
+        score_b.validate()
         self.register_agent(agent_a)
         self.register_agent(agent_b)
 
