@@ -92,6 +92,28 @@ def test_token_governor_sliding_window_consumption():
     assert wait_time > 0.0
 
 
+
+def test_token_governor_tier_ceiling_rounded_to_zero():
+    # 1 RPM at the NORMAL allowance (0.85) leaves a ceiling of 0 requests.
+    gov = TokenGovernor()
+    gov.register_policy(RateLimitPolicy(model_id="tiny-model", requests_per_minute=1))
+
+    avail, wait_time, reason = gov.check_available("tiny-model", estimated_tokens=10, priority=AgentPriority.NORMAL)
+    assert avail is False
+    assert "rpm_limit_reached" in reason
+    assert wait_time > 0.0
+    assert gov.acquire("tiny-model", estimated_tokens=10, priority=AgentPriority.NORMAL) is False
+
+
+def test_adaptive_router_falls_back_past_tier_ceiling_rounded_to_zero():
+    router = AdaptiveModelRouter()
+    router.governor.register_policy(RateLimitPolicy(model_id="tiny-model", requests_per_minute=1))
+    router.register_route(FallbackRoute(route_name="tiny", primary_model="tiny-model", fallback_models=["gpt-4o-mini"]))
+
+    receipt = router.route_and_execute(prompt="hello", route_name="tiny", priority=AgentPriority.NORMAL)
+    assert receipt.resolved_model == "gpt-4o-mini"
+    assert "rpm_limit_reached" in receipt.attempts[0].error_message
+
 def test_token_governor_concurrency_tracking():
     gov = TokenGovernor()
     policy = RateLimitPolicy(
