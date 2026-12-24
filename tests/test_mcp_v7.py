@@ -85,6 +85,27 @@ def test_mcp_router_reset_circuit():
     assert data_one["status"] == "success"
 
 
+
+def test_mcp_router_reset_circuit_named_model_only():
+    from agent_lab import mcp_server
+
+    mcp_server._router.get_circuit_breaker("gpt-4o").trip("test")
+    mcp_server._router.get_circuit_breaker("claude-3-5-haiku").trip("test")
+    try:
+        data = json.loads(agentlab_router_reset_circuit(model_id="gpt-4o"))
+        assert data["status"] == "success"
+        assert mcp_server._router.get_circuit_breaker("gpt-4o").state.value == "CLOSED"
+        assert mcp_server._router.get_circuit_breaker("claude-3-5-haiku").state.value == "OPEN"
+
+        unknown = json.loads(agentlab_router_reset_circuit(model_id="no-such-model"))
+        assert unknown["status"] == "error"
+
+        # With no model named, every breaker is reset as before.
+        assert json.loads(agentlab_router_reset_circuit())["status"] == "success"
+        assert mcp_server._router.get_circuit_breaker("claude-3-5-haiku").state.value == "CLOSED"
+    finally:
+        mcp_server._router.reset_all_circuits()
+
 def test_mcp_router_benchmark_resilience():
     raw = agentlab_router_benchmark_resilience(
         requests=8,
