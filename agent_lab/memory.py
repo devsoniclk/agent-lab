@@ -316,6 +316,15 @@ class CrossAgentMemoryStore:
             return requesting_agent_id is not None and requesting_agent_id == entry.agent_id
         return True
 
+    @staticmethod
+    def _can_write(entry: MemoryEntry, requesting_agent_id: Optional[str]) -> bool:
+        """Only the author may change or delete a memory, whatever its access level.
+
+        SWARM and PUBLIC widen who can read a memory, not who can rewrite it, so
+        one agent cannot alter or erase what another agent recorded.
+        """
+        return requesting_agent_id is not None and requesting_agent_id == entry.agent_id
+
     def _remove(self, memory_id: str) -> bool:
         """Drop an entry and its index entries, with no permission check (internal use)."""
         entry = self._entries.pop(memory_id, None)
@@ -426,10 +435,10 @@ class CrossAgentMemoryStore:
         importance: Optional[float] = None,
         requesting_agent_id: Optional[str] = None,
     ) -> Optional[MemoryEntry]:
-        """Update fields of an existing memory entry."""
+        """Update fields of an existing memory entry. Only its author may do so."""
         with self._lock:
             entry = self.get(memory_id, requesting_agent_id=requesting_agent_id)
-            if not entry:
+            if not entry or not self._can_write(entry, requesting_agent_id):
                 return None
 
             if content is not None and content.strip():
@@ -455,13 +464,13 @@ class CrossAgentMemoryStore:
             return entry
 
     def delete(self, memory_id: str, requesting_agent_id: Optional[str] = None) -> bool:
-        """Remove a memory entry and prune all associated indices."""
+        """Remove a memory entry and prune all associated indices. Only its author may do so."""
         with self._lock:
             entry = self._entries.get(memory_id)
             if not entry:
                 return False
 
-            if not self._can_read(entry, requesting_agent_id):
+            if not self._can_write(entry, requesting_agent_id):
                 return False  # Permission denied
 
             return self._remove(memory_id)

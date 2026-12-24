@@ -73,3 +73,27 @@ def test_reimport_drops_stale_index_entries():
     assert entry.id in store._tag_index["new"]
     assert entry.id not in store._namespace_index["ns1"]
     assert entry.id in store._namespace_index["ns2"]
+
+
+def test_other_agents_cannot_change_or_delete_shared_memories():
+    store = CrossAgentMemoryStore()
+    swarm = store.store("alpha's finding for the swarm", agent_id="agent-alpha", tags=["finding"])
+    public = store.store(
+        "alpha's public note", agent_id="agent-alpha", access_level=MemoryAccessLevel.PUBLIC
+    )
+
+    for entry in (swarm, public):
+        # Everyone may still read it.
+        assert store.get(entry.id, requesting_agent_id="agent-beta") is not None
+        # Nobody but the author may rewrite or erase it.
+        assert store.update(entry.id, content="beta's version", requesting_agent_id="agent-beta") is None
+        assert store.update(entry.id, tags=["hijacked"]) is None
+        assert not store.delete(entry.id, requesting_agent_id="agent-beta")
+        assert not store.delete(entry.id)
+
+    assert store.get(swarm.id).content == "alpha's finding for the swarm"
+    assert store.get(swarm.id).tags == ["finding"]
+    assert store.get(public.id).content == "alpha's public note"
+
+    assert store.update(swarm.id, content="revised finding", requesting_agent_id="agent-alpha").content == "revised finding"
+    assert store.delete(public.id, requesting_agent_id="agent-alpha")
