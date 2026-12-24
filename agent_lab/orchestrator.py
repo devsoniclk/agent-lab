@@ -78,6 +78,9 @@ class AgentSession:
         
         self.steps: List[ActionStep] = []
         self.checkpoints: Dict[str, Dict[str, bytes]] = {}
+        # Symlinks in each checkpoint, as relative path -> link target. They are
+        # kept as links, so a rollback never reads or writes through one.
+        self.checkpoint_links: Dict[str, Dict[str, str]] = {}
         self.step_counter = 0
         self.created_at = time.time()
         self.is_finalized = False
@@ -116,6 +119,34 @@ class AgentSession:
             return False
         return path.resolve().is_relative_to(self.storage_dir)
 
+    def _has_symlinked_parent(self, path: Path) -> bool:
+        """True if a directory between the workspace root and ``path`` is a symlink."""
+        current = self.workspace_root
+        for part in path.relative_to(self.workspace_root).parts[:-1]:
+            current = current / part
+            if current.is_symlink():
+                return True
+        return False
+
+    def _clear_for(self, rel_str: str) -> Path:
+        """Make every parent of ``rel_str`` a real directory and empty its own place.
+
+        Anything an agent put in the way, a symlink above all, is removed rather
+        than followed, so what is restored next lands inside the workspace.
+        """
+        current = self.workspace_root
+        for part in Path(rel_str).parts[:-1]:
+            current = current / part
+            if current.is_symlink() or (current.exists() and not current.is_dir()):
+                current.unlink()
+            current.mkdir(exist_ok=True)
+        target = self.workspace_root / rel_str
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        elif target.is_dir():
+            shutil.rmtree(target)
+        return target
+
     def create_checkpoint(self, label: str) -> str:
         """Create a transactional micro-checkpoint of the workspace."""
         # The random part keeps two checkpoints taken in the same millisecond
@@ -123,25 +154,31 @@ class AgentSession:
         # which made the second silently replace the first.
         checkpoint_id = f"cp_{int(time.time()*1000)}_{secrets.token_hex(3)}_{label}"
         snapshot: Dict[str, bytes] = {}
+        links: Dict[str, str] = {}
 
         # Capture file bytes within workspace root (excluding storage and git)
         for path in self.workspace_root.rglob("*"):
-            if not path.is_file():
-                continue
-            if self._is_excluded_from_checkpoint(path):
+            if self._has_symlinked_parent(path) or self._is_excluded_from_checkpoint(path):
                 continue
             rel = str(path.relative_to(self.workspace_root))
+            if path.is_symlink():
+                links[rel] = os.readlink(path)
+                continue
+            if not path.is_file():
+                continue
             try:
                 snapshot[rel] = path.read_bytes()
             except Exception:
                 pass
 
         self.checkpoints[checkpoint_id] = snapshot
+        self.checkpoint_links[checkpoint_id] = links
 
+        tracked = len(snapshot) + len(links)
         self.record_step(
             "mutation",
-            f"Created checkpoint '{label}' with {len(snapshot)} tracked files",
-            {"checkpoint_id": checkpoint_id, "file_count": len(snapshot)},
+            f"Created checkpoint '{label}' with {tracked} tracked files",
+            {"checkpoint_id": checkpoint_id, "file_count": tracked},
         )
         return checkpoint_id
 
@@ -152,21 +189,37 @@ class AgentSession:
             return False
 
         snapshot = self.checkpoints[checkpoint_id]
+        links = self.checkpoint_links.get(checkpoint_id, {})
 
-        # 1. Restore tracked files
+        # 1. Restore tracked files, never writing through a symlink
         for rel_str, content in snapshot.items():
             target_path = self.workspace_root / rel_str
-            target_path.parent.mkdir(parents=True, exist_ok=True)
+            in_place = (
+                target_path.is_file()
+                and not target_path.is_symlink()
+                and not self._has_symlinked_parent(target_path)
+            )
+            if not in_place:
+                target_path = self._clear_for(rel_str)
             target_path.write_bytes(content)
 
-        # 2. Remove files created after the checkpoint
-        for path in list(self.workspace_root.rglob("*")):
-            if not path.is_file():
+        # 2. Put back the symlinks the checkpoint had
+        for rel_str, link_target in links.items():
+            target_path = self.workspace_root / rel_str
+            if target_path.is_symlink() and os.readlink(target_path) == link_target:
                 continue
-            if self._is_excluded_from_checkpoint(path):
+            os.symlink(link_target, self._clear_for(rel_str))
+
+        # 3. Remove files and links created after the checkpoint
+        for path in list(self.workspace_root.rglob("*")):
+            if self._has_symlinked_parent(path) or self._is_excluded_from_checkpoint(path):
                 continue
             rel = str(path.relative_to(self.workspace_root))
-            if rel not in snapshot:
+            if path.is_symlink():
+                stale = rel not in links
+            else:
+                stale = path.is_file() and rel not in snapshot
+            if stale:
                 try:
                     path.unlink()
                 except Exception:
