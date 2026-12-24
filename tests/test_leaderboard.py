@@ -313,3 +313,32 @@ def test_dashboard_json_export():
     assert data[0]["agent_id"] == "AgentOne"
     assert data[0]["tier"] == "S"
     assert data[0]["is_pareto_optimal"] is True
+
+
+def _cell_separators(line: str) -> int:
+    """The number of '|' in a Markdown table row that are not escaped."""
+    return line.replace("\\|", "").count("|")
+
+
+def test_markdown_export_keeps_names_inside_their_cell():
+    entry = LeaderboardEntry(
+        rank=1,
+        agent_id="planner|coder",
+        model_id="org/model|v2\nbeta",
+        tier="A",
+        composite_score=80.0,
+        pass_at_1=0.8,
+        pass_at_1_ci=(0.7, 0.9),
+        tool_f1=0.9,
+        mean_latency_ms=900.0,
+        p95_latency_ms=1200.0,
+        cost_per_1k_tasks_usd=1.0,
+        safety_score=100.0,
+        zk_rate=1.0,
+    )
+    md_out = LeaderboardDashboard.export_markdown([entry])
+    rows = [line for line in md_out.splitlines() if line.startswith("|")]
+    header, row = rows[0], rows[-1]
+    assert len(rows) == 3  # header, divider, one data row
+    assert _cell_separators(row) == _cell_separators(header)
+    assert "planner\\|coder (`org/model\\|v2 beta`)" in row

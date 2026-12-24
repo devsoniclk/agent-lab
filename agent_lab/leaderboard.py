@@ -899,6 +899,15 @@ class LeaderboardDashboard:
 </html>
 """
 
+    @staticmethod
+    def _markdown_cell(text: str) -> str:
+        """Make text safe inside one Markdown table cell.
+
+        An unescaped '|' starts a new cell and a line break ends the row, so an
+        agent or model name containing either would shift the whole row.
+        """
+        return " ".join(str(text).splitlines()).replace("|", "\\|")
+
     @classmethod
     def export_markdown(cls, entries: List[LeaderboardEntry]) -> str:
         """Render clean Markdown table for READMEs and reports."""
@@ -911,7 +920,7 @@ class LeaderboardDashboard:
         for e in entries:
             pareto_str = "★ Yes" if e.is_pareto_optimal else "—"
             lines.append(
-                f"| #{e.rank} | **{e.tier}** | {e.agent_id} (`{e.model_id}`) | **{e.composite_score:.1f}** | {e.pass_at_1*100:.1f}% | {e.tool_f1:.4f} | {e.mean_latency_ms:.0f}ms | ${e.cost_per_1k_tasks_usd:.4f} | {pareto_str} |"
+                f"| #{e.rank} | **{e.tier}** | {cls._markdown_cell(e.agent_id)} (`{cls._markdown_cell(e.model_id)}`) | **{e.composite_score:.1f}** | {e.pass_at_1*100:.1f}% | {e.tool_f1:.4f} | {e.mean_latency_ms:.0f}ms | ${e.cost_per_1k_tasks_usd:.4f} | {pareto_str} |"
             )
         lines.append("")
         return "\n".join(lines)
