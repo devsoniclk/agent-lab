@@ -493,7 +493,10 @@ class CrossAgentMemoryStore:
         """
         Hybrid vector and lexical search across memories with recency and importance scoring.
         hybrid_alpha: 1.0 = Pure Vector, 0.0 = Pure Lexical Keyword.
+        top_k is the most results returned and must not be negative.
         """
+        if top_k < 0:
+            raise ValueError(f"top_k={top_k} must not be negative")
         if not query or not query.strip():
             return []
 

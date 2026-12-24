@@ -1604,15 +1604,19 @@ def memory_search(
     """Search memories using hybrid vector similarity and keyword ranking."""
     store = _get_cli_memory_store()
     kind_enum = MemoryKind(kind) if kind else None
-    results = store.search(
-        query=query,
-        requesting_agent_id=agent_id,
-        namespace=namespace,
-        kind=kind_enum,
-        top_k=top_k,
-        min_score=min_score,
-        hybrid_alpha=hybrid_alpha,
-    )
+    try:
+        results = store.search(
+            query=query,
+            requesting_agent_id=agent_id,
+            namespace=namespace,
+            kind=kind_enum,
+            top_k=top_k,
+            min_score=min_score,
+            hybrid_alpha=hybrid_alpha,
+        )
+    except ValueError as e:
+        console.print(f"[bold red]Search failed:[/bold red] {e}")
+        sys.exit(1)
     if results:
         # Searching updates the hits' access counts, which LRU eviction uses.
         _save_cli_memory_store(store)
