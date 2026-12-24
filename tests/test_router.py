@@ -204,6 +204,37 @@ def test_model_circuit_breaker_latency_sla_trip():
     assert "latency_sla_violated" in cb.trip_reason
 
 
+
+def test_model_circuit_breaker_reset_forgets_slow_calls():
+    cb = ModelCircuitBreaker(model_id="slow-model", policy=CircuitBreakerPolicy(latency_sla_ms=100.0))
+    for _ in range(5):
+        cb.record_success(latency_ms=500.0)
+    assert cb.state == CircuitState.OPEN
+
+    cb.reset()
+    cb.record_success(latency_ms=10.0)
+    assert cb.state == CircuitState.CLOSED
+
+
+def test_model_circuit_breaker_recovers_after_latency_trip():
+    policy = CircuitBreakerPolicy(
+        recovery_time_seconds=30.0,
+        success_threshold=2,
+        latency_sla_ms=100.0,
+        jitter_ratio=0.0,
+    )
+    cb = ModelCircuitBreaker(model_id="slow-model", policy=policy)
+    for _ in range(5):
+        cb.record_success(latency_ms=500.0)
+    assert cb.state == CircuitState.OPEN
+
+    assert cb.can_execute(now=cb.last_failure_time + 31.0) is True
+    assert cb.state == CircuitState.HALF_OPEN
+    cb.record_success(latency_ms=10.0)
+    assert cb.state == CircuitState.HALF_OPEN
+    cb.record_success(latency_ms=10.0)
+    assert cb.state == CircuitState.CLOSED
+
 def test_adaptive_router_direct_primary_hit():
     router = AdaptiveModelRouter()
     receipt = router.route_and_execute(

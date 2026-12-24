@@ -424,6 +424,9 @@ class ModelCircuitBreaker:
                     self.state = CircuitState.HALF_OPEN
                     self.consecutive_successes = 0
                     self.last_state_change = now
+                    # Judge the probes on their own latency: the slow calls
+                    # that tripped the breaker would otherwise trip it again.
+                    self.latencies.clear()
                     return True
                 return False
 
@@ -500,6 +503,7 @@ class ModelCircuitBreaker:
             self.consecutive_failures = 0
             self.consecutive_successes = 0
             self.trip_reason = None
+            self.latencies.clear()
             self.last_state_change = time.time()
 
     def to_dict(self) -> Dict[str, Any]:
