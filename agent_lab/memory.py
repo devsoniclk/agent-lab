@@ -614,19 +614,25 @@ class CrossAgentMemoryStore:
         - "DECAY": Lowest combined importance * recency score
         - "LRU": Least recently accessed
         - "LIF": Least important first
+
+        Expired memories are removed first, from every namespace, and are
+        included in the returned count.
         """
         ns = namespace or self.default_namespace
         target = target_capacity if target_capacity is not None else self.max_capacity
+        if target < 0:
+            raise ValueError(f"target_capacity={target} must not be negative")
+        if strategy.upper() not in ("DECAY", "LRU", "LIF"):
+            raise ValueError(f"Unknown eviction strategy '{strategy}'; expected DECAY, LRU or LIF")
         now = time.time()
-        evicted_count = 0
 
         with self._lock:
             # First remove expired
-            self.evict_expired()
+            evicted_count = self.evict_expired()
 
             current_ids = list(self._namespace_index.get(ns, set()))
             if len(current_ids) <= target:
-                return 0
+                return evicted_count
 
             entries = [self._entries[mid] for mid in current_ids if mid in self._entries]
 
