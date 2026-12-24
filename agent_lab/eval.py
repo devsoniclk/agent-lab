@@ -75,6 +75,8 @@ class PassAtKEstimator:
         Calculate unbiased pass@k: 1 - prod_{i=1}^k ((n - c - k + i) / (n - k + i))
         where n = total samples, c = correct samples, k = evaluations.
         """
+        if k < 1:
+            raise ValueError(f"k={k} must be at least 1")
         if n < k:
             raise ValueError(f"Total samples n={n} must be >= k={k}")
         if c < 0 or c > n:

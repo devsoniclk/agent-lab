@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `CrossAgentMemoryStore.import_json` read a JSON string as a file path first, which failed with "File name too long" for any real export. It now reads input that starts with `{` as JSON.
 - Re-importing a memory that already exists drops its old namespace and tag index entries, so it is no longer found under stale tags.
 - `BenchmarkHarness.run_suite` grades each task against its own tests. When two tasks shared an id, both were graded against the first one's tests and entry point. `evaluate_candidate` now reports an id that names more than one task instead of picking one.
+- `PassAtKEstimator.estimate` rejects a `k` below 1. pass@0 (and any negative `k`) used to come back as 0.0, so `agent-lab eval pass-at-k -k 0` printed a meaningless `Pass@0: 0.0000`.
 - The Markdown leaderboard export escapes `|` and line breaks in agent and model names. One such name shifted every later column of its row, or split the row in two.
 - Telemetry is saved: the MCP server writes what it records to `.agentlab/telemetry.json`, and `agent-lab telemetry show` and `export` read that file (`export` now takes `--path` too). Before, nothing was ever saved, `export` always reported zeros, and `save()` defaulted to a different `.agent_lab/` directory.
 
