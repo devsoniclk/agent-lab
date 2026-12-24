@@ -309,6 +309,7 @@ print(f"Verified: {report.is_valid}, Action Merkle Root: {report.action_merkle_r
 
 ### `SwarmCoordinator`
 - `run_consensus_round(proposal, votes, validators) -> SwarmConsensusResult`: Executes BFT voting, checks OCC conflicts, commits mutations or rolls back.
+- With `require_zk_proof=True`, each proposal needs a `zk_receipt` whose session ID is the proposal's `proposal_id` (pass `session_id=proposal_id` to `ZKTrajectoryEngine.generate_receipt`), so a receipt backs only the proposal it was made for.
 
 ### `PassAtKEstimator`
 - `estimate(n: int, c: int, k: int) -> float`: Calculates unbiased Pass@k metric.

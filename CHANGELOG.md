@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nodes only accept messages whose sender is `coordinator` and, with a secret or key configured, that the coordinator signed.
 - Memory store: a `PRIVATE` memory is visible only to its author. A caller that gave no agent id (including `agentlab_memory_search` over MCP without `agent_id`) could read, update and delete every agent's private memories.
 - Memory store: only a memory's author can update or delete it. Any agent, or a caller that gave no agent id, could rewrite or erase another agent's `SWARM` and `PUBLIC` memories, since only read access was checked.
+- ZK-guarded consensus: a proposal's ZK receipt must commit to the proposal's id as its session id. Any valid receipt used to satisfy the check, so one receipt could be attached to any number of unrelated proposals. `ZKTrajectoryEngine.verify_receipt` takes `expected_session_id` for the same check.
 
 ### Added
 - Per-node Ed25519 identities for the distributed swarm: `DistributedCoordinator(identity_key=, validator_keys=, validator_weights=)`, `DistributedSwarmNode(identity_key=, coordinator_key=)`, `generate_identity()`, and `NetworkMessage.sign_ed25519`/`verify_ed25519`. Only listed validators can join, with weights from the coordinator's list, and messages more than 30 seconds off are refused.

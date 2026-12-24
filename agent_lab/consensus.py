@@ -298,7 +298,13 @@ class SwarmCoordinator:
             else:
                 try:
                     zk_receipt_obj = ZKTrajectoryReceipt.from_dict(proposal.zk_receipt)
-                    report = ZKTrajectoryEngine.verify_receipt(zk_receipt_obj, constraints=self.zk_constraints)
+                    # The receipt must be for this proposal: its session ID is the
+                    # proposal ID, so one receipt cannot back several proposals.
+                    report = ZKTrajectoryEngine.verify_receipt(
+                        zk_receipt_obj,
+                        constraints=self.zk_constraints,
+                        expected_session_id=proposal.proposal_id,
+                    )
                     zk_report = report.to_dict()
                     if not report.is_valid:
                         conflicts.append(f"INVALID_ZK_PROOF: {report.error_message or 'Receipt validation failed.'}")
