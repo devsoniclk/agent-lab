@@ -71,8 +71,10 @@ agent-lab telemetry show [--path <telemetry_file>]
 Export aggregated cross-agent telemetry metrics to Markdown or JSON.
 
 ```bash
-agent-lab telemetry export [--format markdown|json] [--output <file_path>]
+agent-lab telemetry export [--path <telemetry_file>] [--format markdown|json] [--output <file_path>]
 ```
+
+Both `show` and `export` read `.agentlab/telemetry.json` in the workspace unless `--path` is given. The MCP server records into that file as its tools run.
 
 ### `agent-lab eval trajectory`
 Evaluate an agent tool execution trajectory JSON log for tool precision, recall, F1 score, loop detection, and sequence validity.
@@ -99,7 +101,7 @@ agent-lab telemetry show [--path <telemetry.json>]
 Export cross-agent operational telemetry to Markdown or structured JSON.
 
 ```bash
-agent-lab telemetry export [--format markdown|json] [--output <path>]
+agent-lab telemetry export [--path <telemetry.json>] [--format markdown|json] [--output <path>]
 ```
 
 ### `agent-lab registry init`

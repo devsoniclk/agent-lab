@@ -355,6 +355,7 @@ In Ed25519 mode messages more than 30 seconds away from the receiver's clock are
 - `record_session`, `record_checkpoint`, `record_rollback`, `record_consensus`, `record_eval`, `record_trajectory_eval`: Aggregates cross-agent lifecycle events.
 - `render_dashboard(console)`: Renders terminal dashboard.
 - `to_markdown() -> str`: Generates clean Markdown report.
+- `save(path=None)` / `load(path, autosave=False)`: Persists metrics to `.agentlab/telemetry.json` by default; with `autosave=True` every recorded event is written at once. The MCP server records there, and `agent-lab telemetry show`/`export` read it.
 
 ---
 

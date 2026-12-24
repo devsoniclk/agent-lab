@@ -18,7 +18,7 @@ from agent_lab.eval import (
     BenchmarkHarness,
     StatisticalInterval,
 )
-from agent_lab.telemetry import TelemetryCollector
+from agent_lab.telemetry import TELEMETRY_FILE_NAME, TelemetryCollector
 from agent_lab.distributed import (
     DistributedCoordinator,
     DistributedSwarmNode,
@@ -91,7 +91,13 @@ _config = AgentLabConfig.load()
 _orchestrator = AgentLabOrchestrator(_config)
 _registry = AnchorAgentRegistryClient()
 _coordinator = SwarmCoordinator(workspace_root=_config.workspace_root, registry_client=_registry)
-_telemetry = TelemetryCollector()
+_telemetry_path = Path(_config.storage_dir) / TELEMETRY_FILE_NAME
+try:
+    # Record into the workspace's telemetry file so `agent-lab telemetry show`
+    # and `export` report what this server has seen.
+    _telemetry = TelemetryCollector.load(str(_telemetry_path), autosave=True)
+except (OSError, ValueError):
+    _telemetry = TelemetryCollector(storage_path=str(_telemetry_path), autosave=True)
 _router = AdaptiveModelRouter()
 _memory_store = CrossAgentMemoryStore()
 _arena_leaderboard = ArenaLeaderboard()

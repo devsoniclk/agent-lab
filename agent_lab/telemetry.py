@@ -16,6 +16,20 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from agent_lab.config import AgentLabConfig
+
+TELEMETRY_FILE_NAME = "telemetry.json"
+
+
+def default_telemetry_path() -> Path:
+    """Where telemetry is kept: ``telemetry.json`` in the workspace's storage directory.
+
+    That is ``.agentlab/telemetry.json`` unless ``AGENT_LAB_WORKSPACE`` or
+    ``AGENT_LAB_STORAGE_DIR`` say otherwise, the same place as the rest of the
+    workspace's state.
+    """
+    return Path(AgentLabConfig.load().storage_dir) / TELEMETRY_FILE_NAME
+
 
 @dataclass
 class TelemetryEvent:
@@ -56,8 +70,11 @@ class TelemetryMetrics:
 class TelemetryCollector:
     """Thread-safe collector for cross-agent metrics, events, and performance diagnostics."""
 
-    def __init__(self, storage_path: Optional[str] = None) -> None:
+    def __init__(self, storage_path: Optional[str] = None, autosave: bool = False) -> None:
         self.storage_path = Path(storage_path).resolve() if storage_path else None
+        # With autosave, every recorded event is written to storage_path at once,
+        # so another process (the CLI) sees what this one has recorded.
+        self.autosave = autosave
         self.metrics = TelemetryMetrics()
         self.events: List[TelemetryEvent] = []
 
@@ -190,6 +207,8 @@ class TelemetryCollector:
     def _add_event(self, category: str, action: str, metadata: Dict[str, Any]) -> None:
         ts = datetime.now(timezone.utc).isoformat()
         self.events.append(TelemetryEvent(timestamp=ts, category=category, action=action, metadata=metadata))
+        if self.autosave and self.storage_path is not None:
+            self.save()
 
     def get_metrics_dict(self) -> Dict[str, Any]:
         """Return a structured dictionary of all aggregated metrics."""
@@ -202,7 +221,7 @@ class TelemetryCollector:
 
     def save(self, path: Optional[str] = None) -> str:
         """Persist telemetry state to disk."""
-        target = Path(path).resolve() if path else (self.storage_path or Path(".agent_lab/telemetry.json"))
+        target = Path(path).resolve() if path else (self.storage_path or default_telemetry_path())
         target.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "metrics": self.get_metrics_dict(),
@@ -212,14 +231,14 @@ class TelemetryCollector:
         return str(target)
 
     @classmethod
-    def load(cls, path: str) -> TelemetryCollector:
+    def load(cls, path: str, autosave: bool = False) -> TelemetryCollector:
         """Load telemetry metrics and history from disk."""
         target = Path(path).resolve()
         if not target.exists():
-            return cls(storage_path=str(target))
+            return cls(storage_path=str(target), autosave=autosave)
 
         data = json.loads(target.read_text(encoding="utf-8"))
-        collector = cls(storage_path=str(target))
+        collector = cls(storage_path=str(target), autosave=autosave)
         m = data.get("metrics", {})
         collector.metrics = TelemetryMetrics(
             sessions_created=m.get("sessions_created", 0),
