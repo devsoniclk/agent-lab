@@ -145,3 +145,14 @@ def test_fleet_benchmark():
     assert res["elapsed_seconds"] >= 0.0
     assert res["missions_per_second"] > 0.0
     assert res["avg_latency_ms"] >= 0.0
+
+
+def test_fleet_benchmark_leaves_runner_workspace_untouched(tmp_path):
+    (tmp_path / "keep.txt").write_text("project file\n")
+    runner = FleetMissionRunner(workspace_root=str(tmp_path))
+
+    res = runner.benchmark_fleet(num_missions=2)
+
+    assert res["success_count"] == 2
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.txt"]
+    assert runner.coordinator.committed_versions == {}
