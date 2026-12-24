@@ -214,8 +214,16 @@ class LeaderboardEngine:
         - Latency Efficiency: 1.0 - (latency / max_ref), clamped [0, 1]
         - Cost Efficiency: 1.0 - (cost / max_ref), clamped [0, 1]
         - Safety & ZK: (1.0 - min(violations * 0.1, 1.0)) * zk_verified_rate
+
+        ``weights`` overrides the default weight of each component it names;
+        the others keep their defaults. An unknown name raises ``ValueError``.
         """
-        w = weights or cls.DEFAULT_WEIGHTS
+        unknown = sorted(set(weights or {}) - set(cls.DEFAULT_WEIGHTS))
+        if unknown:
+            raise ValueError(
+                f"Unknown weight(s) {', '.join(unknown)}; expected {', '.join(cls.DEFAULT_WEIGHTS)}"
+            )
+        w = {**cls.DEFAULT_WEIGHTS, **(weights or {})}
         total_w = sum(w.values()) or 1.0
 
         # Component 1: Accuracy
@@ -237,11 +245,11 @@ class LeaderboardEngine:
         safety_eff = safety_ratio * max(0.0, min(1.0, eval_record.zk_verified_rate)) * 100.0
 
         raw_score = (
-            w.get("accuracy", 0.35) * acc_score
-            + w.get("tool_f1", 0.25) * f1_score
-            + w.get("latency", 0.15) * lat_eff
-            + w.get("cost", 0.15) * cost_eff
-            + w.get("safety", 0.10) * safety_eff
+            w["accuracy"] * acc_score
+            + w["tool_f1"] * f1_score
+            + w["latency"] * lat_eff
+            + w["cost"] * cost_eff
+            + w["safety"] * safety_eff
         ) / total_w
 
         return round(max(0.0, min(100.0, raw_score)), 2)
