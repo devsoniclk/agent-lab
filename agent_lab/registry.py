@@ -291,7 +291,11 @@ class AnchorAgentRegistryClient:
         self.storage_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     def _load_storage(self) -> None:
-        """Load state from persistent JSON file."""
+        """Load state from persistent JSON file.
+
+        A file that cannot be read raises ``ValueError`` rather than leaving the
+        registry empty, since the next save would then overwrite every account.
+        """
         try:
             data = json.loads(self.storage_path.read_text(encoding="utf-8"))
             self.min_stake_lamports = data.get("min_stake_lamports", self.min_stake_lamports)
@@ -303,8 +307,8 @@ class AnchorAgentRegistryClient:
             self.slashing_receipts = {
                 k: SlashingReceipt(**v) for k, v in data.get("slashing_receipts", {}).items()
             }
-        except Exception:
-            pass
+        except Exception as e:
+            raise ValueError(f"Cannot read registry storage {self.storage_path}: {e}") from e
 
     def get_agent_pda(self, agent_pubkey: str) -> Tuple[str, int]:
         """Derive the deterministic Anchor PDA for a given agent account."""
