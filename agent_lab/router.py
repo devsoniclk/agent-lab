@@ -298,8 +298,13 @@ class TokenGovernor:
             current_rpm = len(self._request_windows[model_id])
             rpm_ceiling = int(policy.requests_per_minute * priority.capacity_allowance)
             if current_rpm >= rpm_ceiling:
-                oldest_req = self._request_windows[model_id][0]
-                wait = max(0.1, 60.0 - (now - oldest_req))
+                # A small limit times a tier allowance below 1.0 rounds the
+                # ceiling down to 0, so the window can be full while empty.
+                if self._request_windows[model_id]:
+                    oldest_req = self._request_windows[model_id][0]
+                    wait = max(0.1, 60.0 - (now - oldest_req))
+                else:
+                    wait = 1.0
                 return False, wait, f"rpm_limit_reached ({current_rpm}/{rpm_ceiling})"
 
             # 3. Sliding window tokens per minute (TPM)
