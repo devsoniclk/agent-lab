@@ -98,6 +98,17 @@ class SwarmCoordinator:
             return None
         return candidate
 
+    def _version_key(self, rel_path: str) -> str:
+        """The workspace relative POSIX path that rel_path names.
+
+        Committed versions are keyed by this, so 'a.txt', './a.txt' and
+        'sub/../a.txt' are one file for conflict detection.
+        """
+        resolved = self.resolve_in_workspace(rel_path)
+        if resolved is None:
+            return rel_path
+        return resolved.relative_to(self.workspace_root).as_posix()
+
     def hash_file(self, path: Path) -> Optional[str]:
         """Compute SHA-256 hash of a file on disk."""
         if not path.is_file():
@@ -134,7 +145,7 @@ class SwarmCoordinator:
         applied: List[str] = []
         for rel_path, target, tmp_name, new_hash in staged:
             os.replace(tmp_name, target)
-            self.committed_versions[rel_path] = new_hash
+            self.committed_versions[self._version_key(rel_path)] = new_hash
             applied.append(rel_path)
         return applied
 
@@ -251,7 +262,7 @@ class SwarmCoordinator:
         for rel_path, expected_hash in proposal.read_set.items():
             if rel_path in unsafe_paths:
                 continue
-            current_committed = self.committed_versions.get(rel_path)
+            current_committed = self.committed_versions.get(self._version_key(rel_path))
             disk_path = self.resolve_in_workspace(rel_path)
             current_disk = self.hash_file(disk_path)
 

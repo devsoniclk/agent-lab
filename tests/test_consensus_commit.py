@@ -140,3 +140,31 @@ def test_failed_commit_leaves_workspace_unchanged(tmp_path: Path, monkeypatch):
     assert not (tmp_path / "second.txt").exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["first.txt"]
     assert "first.txt" not in coord.committed_versions
+
+
+@pytest.mark.parametrize("alias", ["./shared.txt", "sub/../shared.txt", "shared.txt"])
+def test_stale_read_is_caught_whatever_the_path_spelling(tmp_path: Path, alias: str):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "shared.txt").write_bytes(b"v0")
+    coord = SwarmCoordinator(workspace_root=str(tmp_path))
+    validators = {"v1": 1.0, "v2": 1.0, "v3": 1.0}
+
+    def propose(pid: str, path: str, content: bytes) -> SwarmProposal:
+        return SwarmProposal(
+            proposal_id=pid,
+            proposer="w",
+            description="Read v0, write a new version",
+            read_set={path: _sha(b"v0")},
+            write_set={path: _sha(content)},
+            file_mutations={path: content},
+        )
+
+    first = coord.run_consensus_round(propose("p1", "shared.txt", b"one"), _yes("p1", validators), validators)
+    assert first.committed is True
+
+    # The second proposal was built on v0 too; spelling the path differently
+    # must not hide that the first one already replaced it.
+    second = coord.run_consensus_round(propose("p2", alias, b"two"), _yes("p2", validators), validators)
+    assert second.committed is False
+    assert any("write-write conflict" in c for c in second.conflicts)
+    assert (tmp_path / "shared.txt").read_bytes() == b"one"
