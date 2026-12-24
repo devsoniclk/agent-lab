@@ -271,6 +271,8 @@ class ArenaLeaderboard:
         """
         Record and score a head-to-head match, updating Elo ratings and win/loss records.
         """
+        if agent_a == agent_b:
+            raise ValueError(f"Agent '{agent_a}' cannot play a match against itself")
         self.register_agent(agent_a)
         self.register_agent(agent_b)
 
