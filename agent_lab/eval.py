@@ -374,27 +374,30 @@ class BenchmarkHarness:
         self.tasks: List[BenchmarkTask] = tasks or []
         self.timeout = timeout
 
-    def load_from_json(self, file_path: str) -> int:
-        """Load benchmark tasks from a JSON file."""
+    @staticmethod
+    def _read_tasks(file_path: str) -> List[BenchmarkTask]:
         path = Path(file_path).resolve()
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
 
-        loaded = 0
         tasks_raw = data if isinstance(data, list) else data.get("tasks", [])
-        for item in tasks_raw:
-            self.tasks.append(
-                BenchmarkTask(
-                    task_id=item["task_id"],
-                    prompt=item.get("prompt", ""),
-                    entry_point=item.get("entry_point", ""),
-                    test_code=item.get("test_code", ""),
-                    canonical_solution=item.get("canonical_solution"),
-                    tags=item.get("tags", []),
-                )
+        return [
+            BenchmarkTask(
+                task_id=item["task_id"],
+                prompt=item.get("prompt", ""),
+                entry_point=item.get("entry_point", ""),
+                test_code=item.get("test_code", ""),
+                canonical_solution=item.get("canonical_solution"),
+                tags=item.get("tags", []),
             )
-            loaded += 1
-        return loaded
+            for item in tasks_raw
+        ]
+
+    def load_from_json(self, file_path: str) -> int:
+        """Add the benchmark tasks in a JSON file to this harness's tasks."""
+        loaded = self._read_tasks(file_path)
+        self.tasks.extend(loaded)
+        return len(loaded)
 
     def evaluate_candidate(
         self,
@@ -457,9 +460,13 @@ class BenchmarkHarness:
         """
         Execute an entire benchmark suite, running candidates or canonical solutions.
         Returns accuracy, pass counts, task-by-task results, and confidence interval.
+
+        With ``tasks_file``, the suite is the tasks in that file: they replace
+        the harness's tasks, so running the same file again runs it once more
+        rather than twice over.
         """
         if tasks_file:
-            self.load_from_json(tasks_file)
+            self.tasks = self._read_tasks(tasks_file)
 
         results: List[Dict[str, Any]] = []
         passed_count = 0
