@@ -105,7 +105,9 @@ class SemanticTextEmbedder:
     def tokenize(self, text: str) -> List[str]:
         """Extract alphanumeric word unigrams and character bigrams/trigrams."""
         clean = text.lower()
-        words = re.findall(r"\b[a-z0-9_-]+\b", clean)
+        # \w rather than [a-z0-9_] so words with accents or in other scripts
+        # are kept; the ASCII class dropped any word containing such a letter.
+        words = re.findall(r"\b[\w-]+\b", clean)
         tokens: List[str] = list(words)
         # Add character n-grams for subword morphological matching
         for word in words:
