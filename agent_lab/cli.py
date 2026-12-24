@@ -1734,6 +1734,9 @@ def arena_match(
     json_out: Optional[str],
 ) -> None:
     """Execute a head-to-head evaluation match between two agents and update Elo ratings."""
+    if agent_a == agent_b:
+        console.print("[bold red]A match needs two different agents.[/bold red]")
+        sys.exit(1)
     lb = _get_cli_arena_leaderboard()
 
     score_a = AgentMatchScore(
@@ -1799,7 +1802,8 @@ def arena_match(
 def arena_tournament(agents: str, rounds: int, json_out: Optional[str]) -> None:
     """Run a multi-agent round-robin tournament across all participant pairs."""
     lb = _get_cli_arena_leaderboard()
-    agent_list = [a.strip() for a in agents.split(",") if a.strip()]
+    # An agent listed twice would otherwise be paired with itself.
+    agent_list = list(dict.fromkeys(a.strip() for a in agents.split(",") if a.strip()))
 
     if len(agent_list) < 2:
         console.print("[bold red]Tournament requires at least 2 agents.[/bold red]")

@@ -146,3 +146,19 @@ def test_swarm_workflow_harness():
     assert report.total_execution_time_ms >= 0.0
     assert report.total_tokens_consumed > 0
     assert 0.0 <= report.coordination_efficiency <= 1.0
+
+
+def test_arena_leaderboard_rejects_self_match():
+    lb = ArenaLeaderboard()
+    lb.register_agent("agent-a")
+    score_1 = AgentMatchScore(agent_id="agent-a", tasks_passed=9, total_tasks=10, pass_rate=0.9)
+    score_2 = AgentMatchScore(agent_id="agent-a", tasks_passed=5, total_tasks=10, pass_rate=0.5)
+
+    with pytest.raises(ValueError):
+        lb.record_match(agent_a="agent-a", agent_b="agent-a", score_a=score_1, score_b=score_2)
+
+    assert lb.matches_count["agent-a"] == 0
+    assert lb.wins_count["agent-a"] == 0
+    assert lb.losses_count["agent-a"] == 0
+    assert lb.ratings["agent-a"] == lb.elo_system.default_rating
+    assert lb.match_history == []

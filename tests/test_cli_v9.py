@@ -98,3 +98,20 @@ def test_cli_arena_export_import(tmp_path: Path):
     res_imp = runner.invoke(main, ["arena", "import", "--file", str(export_file)])
     assert res_imp.exit_code == 0
     assert "Successfully imported" in res_imp.output
+
+
+def test_cli_arena_match_rejects_same_agent():
+    runner = CliRunner()
+    result = runner.invoke(main, ["arena", "match", "--agent-a", "solo-agent", "--agent-b", "solo-agent"])
+    assert result.exit_code == 1
+    assert "two different agents" in result.output
+
+    ratings = runner.invoke(main, ["arena", "ratings"])
+    assert "solo-agent" not in ratings.output
+
+
+def test_cli_arena_tournament_ignores_repeated_agents():
+    runner = CliRunner()
+    result = runner.invoke(main, ["arena", "tournament", "--agents", "dup-a,dup-b,dup-a"])
+    assert result.exit_code == 0
+    assert "Executed 1 tournament matches across 2 agents" in result.output
