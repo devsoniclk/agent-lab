@@ -62,6 +62,7 @@ def test_consensus_with_zk_proof_valid_commits(tmp_path: Path):
     ]
     receipt = ZKTrajectoryEngine.generate_receipt(
         steps=steps,
+        session_id="prop_with_zk",
         constraints=coordinator.zk_constraints,
     )
 
@@ -135,3 +136,46 @@ def test_distributed_proposal_serialization_with_zk_receipt():
     assert restored.zk_receipt is not None
     assert restored.zk_receipt["receipt_id"] == receipt.receipt_id
     assert restored.file_mutations["test.txt"] == b"hello"
+
+
+def test_consensus_rejects_a_receipt_made_for_another_proposal(tmp_path: Path):
+    coordinator = SwarmCoordinator(workspace_root=str(tmp_path), require_zk_proof=True)
+    validators = {"v1": 1.0, "v2": 1.0}
+    receipt = ZKTrajectoryEngine.generate_receipt(
+        steps=[{"tool": "editor", "content": "def ok(): return 1\n"}],
+        session_id="prop_reviewed",
+    ).to_dict()
+
+    reviewed = SwarmProposal(
+        proposal_id="prop_reviewed",
+        proposer="agent_1",
+        description="The change the trajectory produced",
+        file_mutations={"ok.py": b"def ok(): return 1\n"},
+        zk_receipt=receipt,
+    )
+    votes = [SwarmVote(voter=v, proposal_id="prop_reviewed", decision=True) for v in validators]
+    assert coordinator.run_consensus_round(reviewed, votes, validators).committed is True
+
+    # The same receipt attached to a different proposal proves nothing about it.
+    replayed = SwarmProposal(
+        proposal_id="prop_other",
+        proposer="agent_2",
+        description="Unrelated change reusing the receipt",
+        file_mutations={"evil.py": b"import os\n"},
+        zk_receipt=receipt,
+    )
+    votes = [SwarmVote(voter=v, proposal_id="prop_other", decision=True) for v in validators]
+    res = coordinator.run_consensus_round(replayed, votes, validators)
+    assert res.committed is False
+    assert any("INVALID_ZK_PROOF" in c and "session_id_match" in c for c in res.conflicts)
+    assert not (tmp_path / "evil.py").exists()
+
+
+def test_verify_receipt_checks_the_committed_session_id():
+    receipt = ZKTrajectoryEngine.generate_receipt(steps=[{"tool": "t", "content": "x"}], session_id="sess_a")
+    assert ZKTrajectoryEngine.verify_receipt(receipt, expected_session_id="sess_a").is_valid is True
+    report = ZKTrajectoryEngine.verify_receipt(receipt, expected_session_id="sess_b")
+    assert report.is_valid is False
+    assert "session_id_match" in report.error_message
+    # Without an expected session the check is not made, as before.
+    assert ZKTrajectoryEngine.verify_receipt(receipt).is_valid is True

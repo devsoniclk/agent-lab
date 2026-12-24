@@ -364,6 +364,7 @@ class ZKTrajectoryEngine:
         constraints: Optional[ZKPolicyConstraints] = None,
         expected_merkle_root: Optional[str] = None,
         allowed_program_ids: Optional[List[str]] = None,
+        expected_session_id: Optional[str] = None,
     ) -> ZKVerificationReport:
         """
         Cryptographically audits a ZKTrajectoryReceipt:
@@ -373,6 +374,7 @@ class ZKTrajectoryEngine:
         4. Policy compliance and status code
         5. Seal structure and deterministic cryptographic binding
         6. AST verification requirement
+        7. With expected_session_id, the committed session ID matching it
         """
         start_t = time.perf_counter()
         checks: List[Dict[str, Any]] = []
@@ -415,6 +417,18 @@ class ZKTrajectoryEngine:
             "check": "journal_matches_committed_bytes",
             "passed": bool(journal) and journal == receipt.journal,
         })
+
+        # A receipt proves one session's trajectory. When the caller says which
+        # session it must be, check the session the journal commits to, so a
+        # receipt cannot be presented again for some other piece of work.
+        if expected_session_id is not None:
+            journal_session = journal.get("session_id")
+            checks.append({
+                "check": "session_id_match",
+                "passed": journal_session == expected_session_id,
+                "expected": expected_session_id,
+                "journal_session_id": journal_session,
+            })
 
         # 2. Check Program ID format / allowlist
         effective_allowed = allowed_program_ids
