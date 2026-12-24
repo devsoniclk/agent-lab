@@ -42,3 +42,12 @@ def test_cli_eval_tools(tmp_path: Path):
     result_ast = runner.invoke(main, ["eval", "ast-check", str(test_file), "--entry", "compute"])
     assert result_ast.exit_code == 0
     assert "Code is syntactically valid" in result_ast.output
+
+
+def test_cli_eval_suite_with_no_tasks(tmp_path: Path):
+    suite = tmp_path / "empty.json"
+    suite.write_text("[]", encoding="utf-8")
+    result = CliRunner().invoke(main, ["eval", "suite", "--tasks", str(suite)])
+    assert result.exit_code == 0, result.output
+    assert "Total: 0" in result.output
+    assert "Failed: 0" in result.output

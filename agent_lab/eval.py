@@ -447,9 +447,6 @@ class BenchmarkHarness:
         if tasks_file:
             self.load_from_json(tasks_file)
 
-        if not self.tasks:
-            return {"total": 0, "passed": 0, "pass_rate": 0.0, "tasks": []}
-
         results: List[Dict[str, Any]] = []
         passed_count = 0
 
