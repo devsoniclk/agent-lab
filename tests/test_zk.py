@@ -245,3 +245,38 @@ def test_trajectory_receipt_serialization_roundtrip():
     assert restored.journal_digest == receipt.journal_digest
     assert restored.seal_hex == receipt.seal_hex
     assert restored.journal == receipt.journal
+
+
+def test_verify_receipt_rejects_edited_journal_status():
+    constraints = ZKPolicyConstraints(forbidden_tools=["rm_rf"])
+    receipt = ZKTrajectoryEngine.generate_receipt(
+        steps=[{"tool": "rm_rf", "content": "/"}], constraints=constraints
+    )
+    assert receipt.journal["status_code"] == 2
+
+    # Only the journal dict is edited; the committed bytes, digest and seal still match.
+    receipt.journal["status_code"] = 0
+    report = ZKTrajectoryEngine.verify_receipt(receipt, constraints=constraints)
+
+    assert report.is_valid is False
+    assert report.policy_satisfied is False
+    assert report.status_code == 2
+    assert any(c["check"] == "journal_matches_committed_bytes" and not c["passed"] for c in report.checks)
+
+
+def test_verify_receipt_rejects_edited_journal_merkle_root():
+    receipt = ZKTrajectoryEngine.generate_receipt(steps=[{"tool": "read", "content": "a"}])
+    claimed_root = "ab" * 32
+    receipt.journal["action_merkle_root"] = claimed_root
+
+    report = ZKTrajectoryEngine.verify_receipt(receipt, expected_merkle_root=claimed_root)
+
+    assert report.is_valid is False
+    assert any(c["check"] == "merkle_root_match" and not c["passed"] for c in report.checks)
+
+
+def test_verify_receipt_survives_json_roundtrip():
+    receipt = ZKTrajectoryEngine.generate_receipt(steps=[{"tool": "read", "content": "a"}])
+    restored = ZKTrajectoryReceipt.from_dict(json.loads(json.dumps(receipt.to_dict())))
+
+    assert ZKTrajectoryEngine.verify_receipt(restored).is_valid is True

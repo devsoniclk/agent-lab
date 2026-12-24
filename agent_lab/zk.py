@@ -367,7 +367,7 @@ class ZKTrajectoryEngine:
     ) -> ZKVerificationReport:
         """
         Cryptographically audits a ZKTrajectoryReceipt:
-        1. Journal bytes digest integrity
+        1. Journal bytes digest integrity, and the journal matching those bytes
         2. Program ID format and allowlist adherence
         3. Action Merkle root match
         4. Policy compliance and status code
@@ -402,6 +402,20 @@ class ZKTrajectoryEngine:
                 verification_duration_ms=round((time.perf_counter() - start_t) * 1000, 3),
             )
 
+        # The digest and the seal cover journal_bytes_hex, not the journal dict
+        # that travels beside it, so every later check reads the committed bytes.
+        # A journal dict that disagrees with them has been edited.
+        try:
+            journal = json.loads(raw_bytes.decode("utf-8"))
+            if not isinstance(journal, dict):
+                raise ValueError("journal is not a JSON object")
+        except ValueError:
+            journal = {}
+        checks.append({
+            "check": "journal_matches_committed_bytes",
+            "passed": bool(journal) and journal == receipt.journal,
+        })
+
         # 2. Check Program ID format / allowlist
         effective_allowed = allowed_program_ids
         if effective_allowed is None and constraints is not None and constraints.allowed_program_ids:
@@ -424,7 +438,7 @@ class ZKTrajectoryEngine:
             })
 
         # 3. Action Merkle Root check
-        journal_root = receipt.journal.get("action_merkle_root", "")
+        journal_root = journal.get("action_merkle_root", "")
         if expected_merkle_root is not None:
             root_matches = (journal_root == expected_merkle_root)
             checks.append({
@@ -444,7 +458,7 @@ class ZKTrajectoryEngine:
         # 4. Policy Digest match
         if constraints is not None:
             expected_digest = constraints.compute_digest()
-            journal_policy = receipt.journal.get("policy_digest", "")
+            journal_policy = journal.get("policy_digest", "")
             policy_matches = (journal_policy == expected_digest)
             checks.append({
                 "check": "policy_digest_match",
@@ -455,11 +469,11 @@ class ZKTrajectoryEngine:
         else:
             checks.append({
                 "check": "policy_digest_present",
-                "passed": bool(receipt.journal.get("policy_digest")),
+                "passed": bool(journal.get("policy_digest")),
             })
 
         # 5. Execution status code == 0
-        status_code = receipt.journal.get("status_code", -1)
+        status_code = journal.get("status_code", -1)
         status_ok = (status_code == 0)
         checks.append({
             "check": "execution_status_code_zero",
@@ -469,7 +483,7 @@ class ZKTrajectoryEngine:
 
         # 6. AST Verification Flag
         if constraints is not None and constraints.require_ast_verification:
-            ast_ok = receipt.journal.get("ast_verified", False) is True
+            ast_ok = journal.get("ast_verified", False) is True
             checks.append({
                 "check": "ast_verification_enforced",
                 "passed": ast_ok,
