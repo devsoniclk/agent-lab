@@ -716,18 +716,34 @@ def registry_slash_proof(
     storage: str,
 ) -> None:
     """Submit a cryptographic equivocation proof and slash offender stake."""
-    def _parse_decision(val: str) -> bool:
-        s = val.strip().lower()
-        return s in ("true", "1", "approve", "precommit", "yes")
+    approve_words = ("true", "1", "approve", "approved", "precommit", "yes")
+    reject_words = ("false", "0", "reject", "rejected", "no")
 
+    def _parse_decision(option: str, val: str) -> bool:
+        s = val.strip().lower()
+        if s in approve_words:
+            return True
+        if s in reject_words:
+            return False
+        # Reading an unknown word as a rejection let two approvals spelt
+        # differently pass as contradictory votes and slash the offender.
+        console.print(
+            f"[bold red]Unknown decision for {option}:[/bold red] '{val}'. "
+            f"Use one of {', '.join(approve_words)} to approve or "
+            f"{', '.join(reject_words)} to reject."
+        )
+        sys.exit(1)
+
+    decision_a = _parse_decision("--vote-a", vote_a)
+    decision_b = _parse_decision("--vote-b", vote_b)
     client = _open_registry(storage)
     proof = SlashingProof(
         offender_pubkey=offender,
         reporter_pubkey=reporter,
         proposal_id=proposal,
-        vote_a_decision=_parse_decision(vote_a),
+        vote_a_decision=decision_a,
         vote_a_sig=sig_a,
-        vote_b_decision=_parse_decision(vote_b),
+        vote_b_decision=decision_b,
         vote_b_sig=sig_b,
     )
     try:
