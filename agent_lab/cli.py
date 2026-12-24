@@ -2122,7 +2122,11 @@ def fleet_run_mission(mission_id: str, goal: str, agents: str, failover: bool, a
         simulate_failover=failover,
     )
     runner = FleetMissionRunner()
-    receipt = runner.execute_mission(cfg)
+    try:
+        receipt = runner.execute_mission(cfg)
+    except ValueError as e:
+        console.print(f"[bold red]Mission refused:[/bold red] {e}")
+        sys.exit(1)
 
     if as_json:
         click.echo(receipt.to_json())

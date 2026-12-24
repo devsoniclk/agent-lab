@@ -440,7 +440,7 @@ class FleetMissionRunner:
             ws = str(self.coordinator.workspace_root)
             if not ws or ws in ("/", "") or not os.access(ws, os.W_OK):
                 self._temp_dir = tempfile.TemporaryDirectory()
-                self.coordinator.workspace_root = Path(self._temp_dir.name)
+                self.coordinator.workspace_root = Path(self._temp_dir.name).resolve()
         else:
             if not workspace_root or str(workspace_root) in ("/", "") or not os.access(str(workspace_root), os.W_OK):
                 self._temp_dir = tempfile.TemporaryDirectory()
@@ -453,8 +453,26 @@ class FleetMissionRunner:
         config: MissionConfig,
         provider_invoker: Optional[Callable[[str, str], Tuple[bool, str, int, int]]] = None,
     ) -> FleetExecutionReceipt:
-        """Executes an end-to-end full-lifecycle multi-agent mission."""
+        """Executes an end-to-end full-lifecycle multi-agent mission.
+
+        Raises ValueError, before anything runs, when the mission's target file
+        (by default ``src/<mission_id>_solution.py``) would lie outside the
+        coordinator's workspace.
+        """
         ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+        target_file = (
+            config.target_file
+            if config.target_file != "src/solution.py"
+            else f"src/{config.mission_id}_solution.py"
+        )
+        # The mission writes the file's initial state itself, before the
+        # consensus round could refuse the path, so check it here first.
+        target_path = self.coordinator.resolve_in_workspace(target_file)
+        if target_path is None:
+            raise ValueError(
+                f"Mission target file '{target_file}' resolves outside the workspace"
+            )
 
         # 1. Semantic Memory Pre-Fetch
         memory_results = self.memory.search(
@@ -490,12 +508,6 @@ class FleetMissionRunner:
         routing_attempts = len(route_receipt.attempts)
 
         # 3. Swarm BFT Deliberation & Consensus Round
-        target_file = (
-            config.target_file
-            if config.target_file != "src/solution.py"
-            else f"src/{config.mission_id}_solution.py"
-        )
-        target_path = Path(self.coordinator.workspace_root) / target_file
         target_path.parent.mkdir(parents=True, exist_ok=True)
         if target_path.exists():
             init_content = target_path.read_bytes()
