@@ -17,6 +17,7 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 
@@ -49,15 +50,11 @@ class StatisticalInterval:
         if successes < 0 or successes > trials:
             raise ValueError(f"successes={successes} must be between 0 and trials={trials}")
 
-        # Standard normal quantiles (two-tailed)
-        if confidence >= 0.99:
-            z = 2.575829
-        elif confidence >= 0.95:
-            z = 1.959964
-        elif confidence >= 0.90:
-            z = 1.644854
-        else:
-            z = 1.959964
+        if not 0.0 < confidence < 1.0:
+            raise ValueError(f"confidence={confidence} must be between 0 and 1")
+
+        # Two-tailed standard normal quantile for the requested level
+        z = NormalDist().inv_cdf(0.5 + confidence / 2.0)
 
         p = successes / trials
         denominator = 1.0 + (z ** 2) / trials

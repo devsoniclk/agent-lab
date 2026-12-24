@@ -22,7 +22,7 @@ def test_statistical_interval_different_confidences() -> None:
     low90, high90 = StatisticalInterval.wilson_score_interval(8, 10, confidence=0.90)
     assert low90 < 0.8 < high90
 
-    # < 90% fallback
+    # 80% confidence
     low_fallback, high_fallback = StatisticalInterval.wilson_score_interval(8, 10, confidence=0.80)
     assert low_fallback < 0.8 < high_fallback
 
