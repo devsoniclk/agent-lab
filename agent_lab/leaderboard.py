@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import html
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
+from fractions import Fraction
 from typing import Any, Dict, List, Optional, Tuple
 
 from agent_lab.eval import StatisticalInterval
@@ -384,6 +386,32 @@ class SwarmEconomicsReport:
 class TokenEconomicsSimulator:
     """Simulates swarm-scale token economics, routing trade-offs, and cost projections."""
 
+    @staticmethod
+    def _apportion_tasks(
+        model_allocations: Dict[str, int],
+        tasks_per_day: int,
+        total_weight: float,
+    ) -> Dict[str, int]:
+        """Split tasks_per_day by weight so the per model counts add up to it.
+
+        Each model gets the whole part of its share, and the tasks left over go
+        to the models with the largest fractional parts. Truncating every share
+        on its own dropped tasks (7 tasks over 30/20/25/25 came to 5), which
+        undercounted the hybrid cost against the all flagship baseline.
+        """
+        shares = {
+            model_id: Fraction(weight) * tasks_per_day / Fraction(total_weight)
+            for model_id, weight in model_allocations.items()
+        }
+        counts = {model_id: math.floor(share) for model_id, share in shares.items()}
+        leftover = tasks_per_day - sum(counts.values())
+        if leftover > 0:
+            weighted = [m for m in model_allocations if model_allocations[m] > 0]
+            weighted.sort(key=lambda m: shares[m] - counts[m], reverse=True)
+            for model_id in weighted[:leftover]:
+                counts[model_id] += 1
+        return counts
+
     @classmethod
     def simulate_workload(
         cls,
@@ -396,6 +424,7 @@ class TokenEconomicsSimulator:
     ) -> SwarmEconomicsReport:
         catalog = pricing_catalog or DEFAULT_MODEL_PRICING_CATALOG
         total_weight = sum(model_allocations.values()) or 1
+        task_counts = cls._apportion_tasks(model_allocations, tasks_per_day, total_weight)
 
         daily_prompt_tokens = 0
         daily_completion_tokens = 0
@@ -407,7 +436,7 @@ class TokenEconomicsSimulator:
                 model_id,
                 ModelPricing(model_id, "generic", 1.0, 3.0),
             )
-            model_task_count = int((weight / total_weight) * tasks_per_day)
+            model_task_count = task_counts[model_id]
             p_tokens = model_task_count * avg_prompt_tokens
             c_tokens = model_task_count * avg_completion_tokens
             task_cost = pricing.compute_task_cost(avg_prompt_tokens, avg_completion_tokens)
