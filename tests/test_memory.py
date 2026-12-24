@@ -164,13 +164,18 @@ def test_cross_agent_memory_store_basic():
     assert fetched.access_count == 2  # 1 on store + 1 on get
 
     # Update memory
-    updated = store.update(e1.id, content="Updated Anchor PDA guide", tags=["solana", "anchor", "security"])
+    updated = store.update(
+        e1.id,
+        content="Updated Anchor PDA guide",
+        tags=["solana", "anchor", "security"],
+        requesting_agent_id="agent-coder",
+    )
     assert updated is not None
     assert updated.content == "Updated Anchor PDA guide"
     assert "security" in updated.tags
 
     # Delete memory
-    assert store.delete(e1.id)
+    assert store.delete(e1.id, requesting_agent_id="agent-coder")
     assert store.get(e1.id) is None
     assert not store.delete("non_existent")
 
