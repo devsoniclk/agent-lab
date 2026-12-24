@@ -5,14 +5,16 @@ Tests for agent-lab CLI memory commands (v0.8.0).
 import json
 import os
 import tempfile
+
+import pytest
 from click.testing import CliRunner
-from agent_lab.cli import main, _CLI_MEMORY_STORE_INSTANCE
-import agent_lab.cli as cli_mod
+from agent_lab.cli import main
 
 
-def setup_function():
-    # Reset singleton before tests
-    cli_mod._CLI_MEMORY_STORE_INSTANCE = None
+@pytest.fixture(autouse=True)
+def _own_workspace(tmp_path, monkeypatch):
+    # The memory commands keep their store in the workspace; start each test empty.
+    monkeypatch.setenv("AGENT_LAB_WORKSPACE", str(tmp_path))
 
 
 def test_cli_memory_help():

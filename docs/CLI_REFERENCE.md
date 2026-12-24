@@ -234,6 +234,8 @@ agent-lab router benchmark-resilience [--requests <int>] [--fault-rate <float>] 
 
 ## 8. Cross-Agent Semantic Memory Store & Vector Retrieval (`agent-lab memory`)
 
+The memory commands share one store, kept in `.agentlab/memory.json` in the workspace (`AGENT_LAB_WORKSPACE`, or the current directory when it is unset). `store`, `import`, `evict` and `search` (which updates access counts) save it; a file that cannot be read is reported and left untouched.
+
 ### `agent-lab memory store`
 Store an episodic, semantic, or procedural memory entry with pure-Python vector indexing and metadata tags.
 
