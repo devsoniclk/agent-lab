@@ -204,8 +204,9 @@ class MemoryEntry:
         Score = w_sim * Sim + w_kw * Kw + w_rec * Recency + w_imp * Importance
         """
         recency = self.compute_recency_score(now)
-        # Normalized similarity in [0, 1]
-        sim_norm = max(0.0, min(1.0, (similarity + 1.0) / 2.0 if similarity < 0.0 else similarity))
+        # Similarity clamped to [0, 1]: a negative cosine means unrelated, so it
+        # must not score above a weak positive match.
+        sim_norm = max(0.0, min(1.0, similarity))
         kw_norm = max(0.0, min(1.0, keyword_score))
         
         score = (

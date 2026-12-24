@@ -288,3 +288,35 @@ def test_memory_export_import_roundtrip():
         stats2 = store2.get_stats()
         assert stats2["total_memories"] == 2
         assert stats2["unique_tags"] == 2
+
+
+def test_negative_similarity_never_outscores_a_positive_match():
+    entry = MemoryEntry(id="m", agent_id="a", content="c")
+    now = entry.last_accessed_at
+    unrelated = entry.compute_compound_score(similarity=-0.05, now=now)
+    weak = entry.compute_compound_score(similarity=0.2, now=now)
+    zero = entry.compute_compound_score(similarity=0.0, now=now)
+    assert unrelated == zero
+    assert weak > unrelated
+
+
+def test_search_ranks_related_memories_above_unrelated_ones():
+    store = CrossAgentMemoryStore()
+    for text in [
+        "kubernetes pod crashloop backoff",
+        "the cat sat on the mat",
+        "database migration failed on postgres",
+        "solana transaction fee spike",
+        "postgres connection pool exhausted",
+        "weather is sunny today in colombo",
+    ]:
+        store.store(text, agent_id="a")
+
+    for query in ["postgres database", "kubernetes crash", "sunny weather"]:
+        results = store.search(query, top_k=6)
+        # Equal recency and importance, so a memory that does not resemble the
+        # query (similarity <= 0) must rank below every one that does.
+        related = [r.score for r in results if r.similarity > 0 and r.keyword_score > 0]
+        unrelated = [r.score for r in results if r.similarity <= 0]
+        assert related and unrelated
+        assert min(related) > max(unrelated), query
