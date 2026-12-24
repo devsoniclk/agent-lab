@@ -1419,7 +1419,7 @@ def router_reset_circuit(model: Optional[str], reset_all: bool) -> None:
 
 
 @router.command("benchmark-resilience")
-@click.option("--requests", "-n", default=20, type=int, help="Number of simulated requests.")
+@click.option("--requests", "-n", default=20, type=click.IntRange(min=1), help="Number of simulated requests.")
 @click.option("--fault-rate", "-f", default=0.35, type=float, help="Synthetic rate limit failure probability on primary.")
 @click.option("--route", "-r", default="code-generation", help="Target fallback cascade route.")
 def router_benchmark_resilience(requests: int, fault_rate: float, route: str) -> None:
@@ -2068,7 +2068,7 @@ def fleet_run_mission(mission_id: str, goal: str, agents: str, failover: bool, a
 
 
 @fleet.command("benchmark")
-@click.option("--count", "-n", default=5, type=int, help="Number of simulated missions to execute.")
+@click.option("--count", "-n", default=5, type=click.IntRange(min=1), help="Number of simulated missions to execute.")
 @click.option("--json", "as_json", is_flag=True, help="Output benchmark summary as JSON.")
 def fleet_benchmark(count: int, as_json: bool) -> None:
     """Benchmark end-to-end fleet execution throughput across multiple missions."""

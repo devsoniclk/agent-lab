@@ -633,6 +633,8 @@ class FleetMissionRunner:
         The missions commit generated modules, so they run against a scratch
         workspace rather than this runner's, which may be the user's project.
         """
+        if num_missions < 1:
+            raise ValueError(f"num_missions must be at least 1, got {num_missions}")
         bench = FleetMissionRunner(memory_store=self.memory, router=self.router, arena=self.arena)
         start = time.perf_counter()
         results = []
