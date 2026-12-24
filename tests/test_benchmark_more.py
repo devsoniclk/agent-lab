@@ -58,3 +58,38 @@ def complex_func(x):
     res = ASTVerifier.verify(code, expected_entry_point="complex_func")
     assert res["valid"] is True
     assert res["cyclomatic_complexity"] >= 5
+
+
+def _same_id_tasks():
+    # Two suites merged into one harness can both use an id like "task/0".
+    return [
+        BenchmarkTask(
+            task_id="task/0",
+            prompt="",
+            entry_point="add",
+            test_code="assert add(2, 3) == 5\n",
+            canonical_solution="def add(a, b):\n    return a + b\n",
+        ),
+        BenchmarkTask(
+            task_id="task/0",
+            prompt="",
+            entry_point="mul",
+            test_code="assert mul(2, 3) == 6\n",
+            canonical_solution="def mul(a, b):\n    return a * b\n",
+        ),
+    ]
+
+
+def test_run_suite_grades_each_task_against_its_own_tests():
+    summary = BenchmarkHarness(tasks=_same_id_tasks()).run_suite()
+    assert summary["total"] == 2
+    assert [r["passed"] for r in summary["results"]] == [True, True]
+    assert summary["pass_rate"] == 1.0
+
+
+def test_evaluate_candidate_refuses_an_ambiguous_task_id():
+    res = BenchmarkHarness(tasks=_same_id_tasks()).evaluate_candidate(
+        "task/0", "def mul(a, b):\n    return a * b\n"
+    )
+    assert res["passed"] is False
+    assert "2 tasks share the id 'task/0'" in res["error"]
