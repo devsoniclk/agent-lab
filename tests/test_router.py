@@ -354,3 +354,35 @@ def test_adaptive_router_reset_circuits():
     router.reset_all_circuits()
     assert cb.state == CircuitState.CLOSED
     assert cb2.state == CircuitState.CLOSED
+
+
+def test_adaptive_router_prices_calls_with_registered_policy():
+    router = AdaptiveModelRouter()
+    router.governor.register_policy(RateLimitPolicy(
+        model_id="in-house-coder",
+        cost_per_million_input=2.0,
+        cost_per_million_output=8.0,
+    ))
+
+    def invoker(model_id, prompt):
+        return True, "ok", 1000, 500
+
+    receipt = router.route_and_execute(prompt="hi", route_name="in-house-coder", provider_invoker=invoker)
+    assert receipt.resolved_model == "in-house-coder"
+    assert receipt.total_cost_usd == pytest.approx((1000 * 2.0 + 500 * 8.0) / 1_000_000)
+
+
+def test_adaptive_router_keeps_policies_already_on_its_governor():
+    gov = TokenGovernor()
+    custom = RateLimitPolicy(model_id="gpt-4o", requests_per_minute=10, cost_per_million_input=1.0, cost_per_million_output=1.0)
+    gov.register_policy(custom)
+
+    router = AdaptiveModelRouter(governor=gov)
+    assert gov.get_utilization("gpt-4o")["max_rpm"] == 10
+
+    def invoker(model_id, prompt):
+        return True, "ok", 1000, 1000
+
+    receipt = router.route_and_execute(prompt="hi", route_name="fast-reasoning", provider_invoker=invoker)
+    assert receipt.resolved_model == "gpt-4o"
+    assert receipt.total_cost_usd == pytest.approx(2000 / 1_000_000)

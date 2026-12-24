@@ -246,6 +246,11 @@ class TokenGovernor:
         with self._lock:
             self._policies[policy.model_id] = policy
 
+    def get_policy(self, model_id: str) -> Optional[RateLimitPolicy]:
+        """The rate limit and pricing policy registered for a model, if any."""
+        with self._lock:
+            return self._policies.get(model_id)
+
     def set_agent_quota(self, agent_id: str, budget: int) -> AgentQuota:
         """Set token consumption quota for a specific agent."""
         with self._lock:
@@ -635,9 +640,11 @@ class AdaptiveModelRouter:
         self.circuit_breakers: Dict[str, ModelCircuitBreaker] = {}
         self._lock = threading.RLock()
 
-        # Initialize default policies and breakers
+        # Initialize default policies and breakers, keeping any policy the
+        # caller already registered on the governor it passed in.
         for model_id, policy in DEFAULT_MODEL_POLICIES.items():
-            self.governor.register_policy(policy)
+            if self.governor.get_policy(model_id) is None:
+                self.governor.register_policy(policy)
             self.circuit_breakers[model_id] = ModelCircuitBreaker(model_id=model_id)
 
     def register_route(self, route: FallbackRoute) -> None:
@@ -780,7 +787,7 @@ class AdaptiveModelRouter:
             latency_ms = (time.time() - attempt_start) * 1000.0
 
             # Compute cost
-            policy = DEFAULT_MODEL_POLICIES.get(candidate_model)
+            policy = self.governor.get_policy(candidate_model)
             cost_usd = 0.0
             if policy:
                 cost_usd = (prompt_tok * policy.cost_per_million_input + comp_tok * policy.cost_per_million_output) / 1_000_000.0
