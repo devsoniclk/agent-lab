@@ -776,8 +776,8 @@ def agentlab_router_get_fleet_status(model_id: str = "") -> str:
         return json.dumps({"status": "error", "error": str(e)})
 
 
-def agentlab_router_reset_circuit(model_id: str = "", reset_all: bool = True) -> str:
-    """Reset tripped circuit breakers to CLOSED state across the model fleet."""
+def agentlab_router_reset_circuit(model_id: str = "", reset_all: bool = False) -> str:
+    """Reset a model's tripped circuit breaker to CLOSED, or every breaker when no model_id is given or reset_all is set."""
     try:
         if reset_all or not model_id:
             _router.reset_all_circuits()
