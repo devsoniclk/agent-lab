@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A read-set file that no longer exists is an OCC conflict instead of passing, and committed changes are staged to temporary files and renamed into place, so a failed write leaves the workspace unchanged.
 - `CrossAgentMemoryStore.import_json` read a JSON string as a file path first, which failed with "File name too long" for any real export. It now reads input that starts with `{` as JSON.
 - Re-importing a memory that already exists drops its old namespace and tag index entries, so it is no longer found under stale tags.
+- `BenchmarkHarness.run_suite` grades each task against its own tests. When two tasks shared an id, both were graded against the first one's tests and entry point. `evaluate_candidate` now reports an id that names more than one task instead of picking one.
 - Telemetry is saved: the MCP server writes what it records to `.agentlab/telemetry.json`, and `agent-lab telemetry show` and `export` read that file (`export` now takes `--path` too). Before, nothing was ever saved, `export` always reported zeros, and `save()` defaulted to a different `.agent_lab/` directory.
 
 ## [1.1.0] - 2026-11-18 - Portfolio Ecosystem Integration & Cross-Repository Unified Fleet Simulation

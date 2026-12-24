@@ -404,10 +404,25 @@ class BenchmarkHarness:
 
         See :func:`run_candidate` for what the child is and is not kept from.
         """
-        task = next((t for t in self.tasks if t.task_id == task_id), None)
-        if not task:
+        matches = [t for t in self.tasks if t.task_id == task_id]
+        if not matches:
             return {"task_id": task_id, "passed": False, "error": "Task not found"}
+        if len(matches) > 1:
+            # Picking one would grade the code against tests it may not be for.
+            return {
+                "task_id": task_id,
+                "passed": False,
+                "error": f"{len(matches)} tasks share the id '{task_id}'",
+            }
+        return self._evaluate_task(matches[0], generated_code, timeout)
 
+    def _evaluate_task(
+        self,
+        task: BenchmarkTask,
+        generated_code: str,
+        timeout: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        task_id = task.task_id
         # 1. AST syntax check
         ast_result = ASTVerifier.verify(generated_code, expected_entry_point=task.entry_point)
         if not ast_result["valid"] or not ast_result["entry_point_found"]:
@@ -455,7 +470,8 @@ class BenchmarkHarness:
             else:
                 code = task.prompt
 
-            eval_res = self.evaluate_candidate(task_id=task.task_id, generated_code=code)
+            # Grade against this task's own tests, even if another task has the same id.
+            eval_res = self._evaluate_task(task, code)
             results.append(eval_res)
             if eval_res.get("passed"):
                 passed_count += 1
