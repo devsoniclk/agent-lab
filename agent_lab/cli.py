@@ -1689,33 +1689,40 @@ def memory_import(file: str) -> None:
 # Multi-Agent Swarm Arena & Tournament Commands (v0.9.0)
 # ==============================================================================
 
-_CLI_ARENA_FILE = Path(".agentlab/arena_leaderboard.json")
-_CLI_ARENA_LEADERBOARD: Optional[ArenaLeaderboard] = None
+_CLI_ARENA_FILE_NAME = "arena_leaderboard.json"
+
+
+def _cli_arena_file() -> Path:
+    """``arena_leaderboard.json`` in the workspace's storage directory.
+
+    That is ``.agentlab/`` under ``AGENT_LAB_WORKSPACE`` (the current
+    directory by default), where the rest of the workspace's state is kept.
+    """
+    return Path(AgentLabConfig.load().storage_dir) / _CLI_ARENA_FILE_NAME
 
 
 def _get_cli_arena_leaderboard() -> ArenaLeaderboard:
-    global _CLI_ARENA_LEADERBOARD
-    if _CLI_ARENA_LEADERBOARD is None:
-        if _CLI_ARENA_FILE.exists():
-            try:
-                _CLI_ARENA_LEADERBOARD = ArenaLeaderboard.import_json(_CLI_ARENA_FILE)
-            except Exception:
-                _CLI_ARENA_LEADERBOARD = ArenaLeaderboard()
-        else:
-            _CLI_ARENA_LEADERBOARD = ArenaLeaderboard()
-            for agent, rating in [
-                ("claude-3-5-sonnet", 1350.0),
-                ("gpt-4o", 1320.0),
-                ("deepseek-coder-v2", 1280.0),
-                ("qwen-2.5-coder", 1250.0),
-            ]:
-                _CLI_ARENA_LEADERBOARD.register_agent(agent, rating)
-    return _CLI_ARENA_LEADERBOARD
+    arena_file = _cli_arena_file()
+    if arena_file.exists():
+        try:
+            return ArenaLeaderboard.import_json(arena_file)
+        except Exception:
+            return ArenaLeaderboard()
+    lb = ArenaLeaderboard()
+    for agent, rating in [
+        ("claude-3-5-sonnet", 1350.0),
+        ("gpt-4o", 1320.0),
+        ("deepseek-coder-v2", 1280.0),
+        ("qwen-2.5-coder", 1250.0),
+    ]:
+        lb.register_agent(agent, rating)
+    return lb
 
 
 def _save_cli_arena_leaderboard(lb: ArenaLeaderboard) -> None:
-    _CLI_ARENA_FILE.parent.mkdir(parents=True, exist_ok=True)
-    lb.export_json(_CLI_ARENA_FILE)
+    arena_file = _cli_arena_file()
+    arena_file.parent.mkdir(parents=True, exist_ok=True)
+    lb.export_json(arena_file)
 
 
 @main.group()
@@ -1981,8 +1988,6 @@ def arena_import(file: str) -> None:
     """Import arena leaderboard from JSON backup file."""
     try:
         imported = ArenaLeaderboard.import_json(file)
-        global _CLI_ARENA_LEADERBOARD
-        _CLI_ARENA_LEADERBOARD = imported
         _save_cli_arena_leaderboard(imported)
         console.print(f"[bold green]Successfully imported arena leaderboard with {len(imported.ratings)} agents and {len(imported.match_history)} matches.[/bold green]")
     except Exception as e:

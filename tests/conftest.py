@@ -2,7 +2,7 @@
 
 The MCP server module builds its orchestrator and swarm coordinator at import
 time on AGENT_LAB_WORKSPACE (the current directory by default), and the CLI
-keeps its arena ratings under ``.agentlab/`` in the current directory. Without
+keeps its arena ratings under ``.agentlab/`` in that workspace too. Without
 this, running the tests left ``src/*.py``, ``test_target.py`` and ``.agentlab/``
 behind in the checkout, and arena state carried over from one run to the next.
 """

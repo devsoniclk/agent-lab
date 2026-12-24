@@ -301,6 +301,8 @@ Display current Elo leaderboard standings, win rates, and 95% Wilson confidence 
 agent-lab arena ratings [-j <path>]
 ```
 
+`match`, `tournament` and `import` save the ratings to `.agentlab/arena_leaderboard.json` in the workspace (`AGENT_LAB_WORKSPACE`, or the current directory when it is unset), and `match`, `tournament`, `ratings` and `export` read them from there.
+
 ### `agent-lab arena benchmark-swarm`
 Benchmark end-to-end multi-agent collaborative DAG workflow execution (Specification -> Codegen -> Review -> BFT Consensus).
 
