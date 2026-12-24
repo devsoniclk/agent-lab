@@ -340,3 +340,22 @@ def test_non_ascii_memories_are_tokenized_and_found():
     top = store.search("東京の天気", top_k=1)[0]
     assert top.entry.content == "東京の天気は晴れです"
     assert top.similarity > 0
+
+
+def test_stats_forget_tags_namespaces_and_agents_with_no_memories_left():
+    store = CrossAgentMemoryStore()
+    kept = store.store("kept fact", agent_id="alice", tags=["keep"], namespace="main")
+    gone = store.store("old fact", agent_id="bob", tags=["old"], namespace="scratch")
+    retagged = store.store("retagged fact", agent_id="alice", tags=["draft"], namespace="main")
+
+    assert store.delete(gone.id, requesting_agent_id="bob")
+    store.update(retagged.id, requesting_agent_id="alice", tags=["final"])
+
+    stats = store.get_stats()
+    assert stats["total_memories"] == 2
+    # 'old' and 'draft' no longer tag anything, and bob and 'scratch' have
+    # no memories left, so none of them may be counted.
+    assert stats["unique_tags"] == 2
+    assert stats["namespaces"] == {"main": 2}
+    assert stats["agents"] == {"alice": 2}
+    assert kept.id in {r.entry.id for r in store.search("kept fact", tags=["keep"])}

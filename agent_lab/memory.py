@@ -639,8 +639,10 @@ class CrossAgentMemoryStore:
         """Retrieve aggregated health and volume metrics across namespaces."""
         with self._lock:
             total_count = len(self._entries)
-            by_namespace = {ns: len(ids) for ns, ids in self._namespace_index.items()}
-            by_agent = {agent: len(ids) for agent, ids in self._agent_index.items()}
+            # Deleting, evicting or retagging a memory leaves its index sets
+            # behind empty; only count the ones that still hold memories.
+            by_namespace = {ns: len(ids) for ns, ids in self._namespace_index.items() if ids}
+            by_agent = {agent: len(ids) for agent, ids in self._agent_index.items() if ids}
             by_kind = collections.Counter(e.kind.value for e in self._entries.values())
             by_access = collections.Counter(e.access_level.value for e in self._entries.values())
 
@@ -655,7 +657,7 @@ class CrossAgentMemoryStore:
                 "agents": by_agent,
                 "kinds": dict(by_kind),
                 "access_levels": dict(by_access),
-                "unique_tags": len(self._tag_index),
+                "unique_tags": sum(1 for ids in self._tag_index.values() if ids),
                 "average_importance": round(avg_importance, 4),
                 "embedding_dimension": self.embedder.dimension,
             }
