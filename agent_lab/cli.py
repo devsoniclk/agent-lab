@@ -1686,7 +1686,11 @@ def memory_stats(json_out: Optional[str]) -> None:
 def memory_evict(namespace: str, target_capacity: int, strategy: str) -> None:
     """Evict expired or low-value memories to maintain strict capacity bounds."""
     store = _get_cli_memory_store()
-    evicted = store.evict_to_capacity(namespace=namespace, target_capacity=target_capacity, strategy=strategy)
+    try:
+        evicted = store.evict_to_capacity(namespace=namespace, target_capacity=target_capacity, strategy=strategy)
+    except ValueError as e:
+        console.print(f"[bold red]Eviction failed:[/bold red] {e}")
+        sys.exit(1)
     if evicted:
         _save_cli_memory_store(store)
     console.print(f"[bold green]Evicted {evicted} items from namespace '{namespace}'[/bold green] (Strategy: {strategy}, Target: {target_capacity})")
